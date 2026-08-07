@@ -7,10 +7,7 @@ import LoginPage from './pages/LoginPage'
 import SignupPage from './pages/SignupPage'
 import SubjectsPage from './pages/SubjectsPage'
 import NotesPage from './pages/NotesPage'
-
-function ChatPlaceholder() {
-  return <div className="p-8 text-center text-slate-600">Chat — coming in Phase 9</div>
-}
+import ChatPage from './pages/ChatPage'
 
 function NotFoundPage() {
   return (
@@ -66,7 +63,7 @@ function AppRoutes() {
           path="/subjects/:id/chat"
           element={
             <ProtectedRoute>
-              <ChatPlaceholder />
+              <ChatPage />
             </ProtectedRoute>
           }
         />
