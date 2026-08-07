@@ -12,6 +12,7 @@ import com.studybuddy.repository.ChatHistoryRepository;
 import com.studybuddy.repository.NoteChunkRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -79,6 +80,10 @@ public class ChatService {
                 .toList();
     }
 
+    // Derived delete queries aren't wrapped in a transaction automatically
+    // the way JpaRepository's built-in delete(entity) is - without this,
+    // deleteBySubjectId throws TransactionRequiredException.
+    @Transactional
     public void clearHistory(Long subjectId) {
         subjectService.getOwnedSubjectOrThrow(subjectId);
         chatHistoryRepository.deleteBySubjectId(subjectId);
