@@ -5,11 +5,11 @@ import Navbar from './components/Navbar'
 import Spinner from './components/Spinner'
 import LoginPage from './pages/LoginPage'
 import SignupPage from './pages/SignupPage'
+import SubjectsPage from './pages/SubjectsPage'
+import NotesPage from './pages/NotesPage'
 
-function SubjectsPlaceholder() {
-  return (
-    <div className="p-8 text-center text-slate-600">Subjects — coming in Phase 8</div>
-  )
+function ChatPlaceholder() {
+  return <div className="p-8 text-center text-slate-600">Chat — coming in Phase 9</div>
 }
 
 function NotFoundPage() {
@@ -50,7 +50,23 @@ function AppRoutes() {
           path="/subjects"
           element={
             <ProtectedRoute>
-              <SubjectsPlaceholder />
+              <SubjectsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/subjects/:id/notes"
+          element={
+            <ProtectedRoute>
+              <NotesPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/subjects/:id/chat"
+          element={
+            <ProtectedRoute>
+              <ChatPlaceholder />
             </ProtectedRoute>
           }
         />
