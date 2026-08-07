@@ -10,4 +10,8 @@ public interface NoteChunkRepository extends JpaRepository<NoteChunk, Long> {
     List<NoteChunk> findBySubjectId(Long subjectId);
 
     long countBySubjectId(Long subjectId);
+
+    List<NoteChunk> findBySubjectIdAndEmbeddingIsNull(Long subjectId);
+
+    long countBySubjectIdAndEmbeddingIsNotNull(Long subjectId);
 }

@@ -15,4 +15,5 @@ public class SubjectResponse {
     private String name;
     private LocalDateTime createdAt;
     private long chunkCount;
+    private long embeddedCount;
 }

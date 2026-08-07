@@ -34,14 +34,16 @@ public class SubjectService {
         subject.setUser(user);
 
         Subject saved = subjectRepository.save(subject);
-        return toResponse(saved, 0);
+        return toResponse(saved, 0, 0);
     }
 
     public List<SubjectResponse> listForCurrentUser() {
         User user = currentUserService.getCurrentUser();
 
         return subjectRepository.findByUserIdOrderByCreatedAtDesc(user.getId()).stream()
-                .map(subject -> toResponse(subject, noteChunkRepository.countBySubjectId(subject.getId())))
+                .map(subject -> toResponse(subject,
+                        noteChunkRepository.countBySubjectId(subject.getId()),
+                        noteChunkRepository.countBySubjectIdAndEmbeddingIsNotNull(subject.getId())))
                 .toList();
     }
 
@@ -66,7 +68,7 @@ public class SubjectService {
         return subject;
     }
 
-    private SubjectResponse toResponse(Subject subject, long chunkCount) {
-        return new SubjectResponse(subject.getId(), subject.getName(), subject.getCreatedAt(), chunkCount);
+    private SubjectResponse toResponse(Subject subject, long chunkCount, long embeddedCount) {
+        return new SubjectResponse(subject.getId(), subject.getName(), subject.getCreatedAt(), chunkCount, embeddedCount);
     }
 }
