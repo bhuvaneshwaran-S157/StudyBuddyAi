@@ -3,6 +3,7 @@
 spring.datasource.username=your_mysql_username
 spring.datasource.password=your_mysql_password
 
-app.jwt.secret=your_jwt_secret
+app.jwt.secret=your_base64_encoded_256_bit_secret
+app.jwt.expiration-ms=86400000
 
 gemini.api.key=your_gemini_api_key
