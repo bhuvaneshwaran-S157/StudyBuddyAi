@@ -8,4 +8,6 @@ import java.util.List;
 public interface NoteChunkRepository extends JpaRepository<NoteChunk, Long> {
 
     List<NoteChunk> findBySubjectId(Long subjectId);
+
+    long countBySubjectId(Long subjectId);
 }

@@ -8,7 +8,9 @@ import java.util.Optional;
 
 public interface SubjectRepository extends JpaRepository<Subject, Long> {
 
-    List<Subject> findByUserId(Long userId);
+    List<Subject> findByUserIdOrderByCreatedAtDesc(Long userId);
 
     Optional<Subject> findByIdAndUserId(Long id, Long userId);
+
+    boolean existsByUserIdAndNameIgnoreCase(Long userId, String name);
 }
