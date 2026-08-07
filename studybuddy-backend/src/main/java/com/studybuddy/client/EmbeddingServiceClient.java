@@ -3,6 +3,9 @@ package com.studybuddy.client;
 import com.studybuddy.dto.ChunkToEmbed;
 import com.studybuddy.dto.EmbedRequest;
 import com.studybuddy.dto.EmbedResult;
+import com.studybuddy.dto.SearchApiRequest;
+import com.studybuddy.dto.SearchApiResponse;
+import com.studybuddy.dto.SearchResult;
 import com.studybuddy.exception.EmbeddingServiceException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -46,6 +49,21 @@ public class EmbeddingServiceClient {
         } catch (RestClientException e) {
             log.error("Call to embedding service /embed failed", e);
             throw new EmbeddingServiceException("Could not reach the embedding service");
+        }
+    }
+
+    public List<SearchResult> search(Long subjectId, String question, int topK) {
+        try {
+            SearchApiResponse response = restClient.post()
+                    .uri("/search")
+                    .body(new SearchApiRequest(subjectId, question, topK))
+                    .retrieve()
+                    .body(SearchApiResponse.class);
+
+            return response != null && response.getResults() != null ? response.getResults() : List.of();
+        } catch (RestClientException e) {
+            log.error("Call to embedding service /search failed", e);
+            throw new EmbeddingServiceException("Search service unavailable");
         }
     }
 
