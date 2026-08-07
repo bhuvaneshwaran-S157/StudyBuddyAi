@@ -1,0 +1,8 @@
+fastapi==0.141.1
+uvicorn[standard]==0.52.1
+sentence-transformers==5.7.0
+numpy==2.5.1
+sqlalchemy==2.0.51
+pymysql==1.2.0
+python-dotenv==1.2.2
+pydantic==2.13.4
