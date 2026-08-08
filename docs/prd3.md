@@ -52,8 +52,8 @@ A student preparing for exams who wants quick, syllabus-accurate answers.
 | # | Feature | Description |
 |---|---------|-------------|
 | 1 | Subject creation | User creates a "Subject" (e.g., "Java Basics") |
-| 2 | Upload notes | User pastes plain text notes for that subject |
-| 3 | Auto-chunking | Spring Boot splits notes into small paragraphs |
+| 2 | Upload notes | User pastes plain text notes, or uploads a PDF/Word/.txt file, for that subject |
+| 3 | Auto-chunking | Python service splits notes into small paragraphs |
 | 4 | Embedding generation | Python service converts each chunk into a vector (embedding) |
 | 5 | Ask a doubt | User types a question for a chosen subject |
 | 6 | Semantic retrieval | Python service finds the chunks closest in *meaning* to the question |
@@ -65,15 +65,17 @@ A student preparing for exams who wants quick, syllabus-accurate answers.
 
 ## 7. Why Python Is Needed Here (and only here)
 Java doesn't have mature, easy-to-use libraries for generating text embeddings
-locally. Python's `sentence-transformers` library gives us a free, offline
+locally, or as simple ones for reading PDF/Word text as Python's `pypdf` and
+`python-docx`. Python's `sentence-transformers` library gives us a free, offline
 embedding model in a few lines of code. So:
 
 - **Spring Boot** — does everything else (auth, database, subjects, notes,
-  chat history, calling the LLM API for the final answer). This is the "main"
-  application.
-- **Python (FastAPI) microservice** — does exactly two things: (1) turn text
-  into embeddings, (2) compare embeddings to find the closest matches. Nothing
-  else. It's a small, focused helper service, not a second full backend.
+  chat history, calling the LLM API for the final answer, ownership checks).
+  This is the "main" application.
+- **Python (FastAPI) microservice** — owns the whole RAG pipeline: extracting
+  text from uploaded PDF/Word/text files, chunking notes into paragraphs,
+  generating embeddings, and comparing embeddings to find the closest
+  matches. It's a small, focused helper service, not a second full backend.
 
 This mirrors how real companies split work: business logic in one language,
 ML-specific work in Python, talking to each other over a simple REST API.
@@ -81,7 +83,9 @@ ML-specific work in Python, talking to each other over a simple REST API.
 ---
 
 ## 8. Out of Scope (To Keep It Beginner-Friendly, Not Toy-Like)
-- No PDF parsing (only plain text notes for v1) — stretch goal later.
+- No OCR / scanned-document support — a PDF with no text layer (a scan) is detected
+  and rejected with a clear message instead. PDF and Word (.docx) upload of real,
+  text-based documents is supported.
 - No Docker (run MySQL + Spring Boot + Python service directly, locally).
 - No dedicated vector database (Pinecone/Weaviate) — embeddings are stored in
   MySQL as JSON, and similarity is computed in the Python service using
@@ -129,7 +133,7 @@ ML-specific work in Python, talking to each other over a simple REST API.
 |---|---|
 | Frontend | React + Tailwind CSS v4 |
 | Main Backend | Spring Boot (Java) — auth, CRUD, chat orchestration, LLM calls |
-| ML Microservice | Python (FastAPI) — embeddings + vector similarity search |
+| ML Microservice | Python (FastAPI) — document text extraction (pypdf, python-docx), chunking, embeddings, vector similarity search |
 | Database | MySQL (shared by both services) |
 | AI (answer generation) | External LLM API, called from Spring Boot |
 | AI (embeddings) | Local model via `sentence-transformers`, called from Python service |

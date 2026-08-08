@@ -2,6 +2,7 @@ package com.studybuddy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.studybuddy.client.RagServiceClient;
+import com.studybuddy.dto.ExtractResult;
 import com.studybuddy.dto.IngestResult;
 import com.studybuddy.dto.ReembedResult;
 import com.studybuddy.entity.NoteChunk;
@@ -15,12 +16,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.UUID;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -242,5 +247,62 @@ class NoteControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"notes\":\"hi\"}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void extractingTextFromAFileReturnsExtractedTextForTheOwner() throws Exception {
+        String token = signupAndGetToken();
+        long subjectId = createSubject(token);
+
+        Mockito.when(ragServiceClient.extractText(any(MultipartFile.class)))
+                .thenReturn(new ExtractResult("notes.pdf", 120, 2, "Some extracted text."));
+
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "notes.pdf", MediaType.APPLICATION_PDF_VALUE, "dummy pdf bytes".getBytes());
+
+        mockMvc.perform(multipart("/api/subjects/" + subjectId + "/notes/extract")
+                        .file(file)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fileName").value("notes.pdf"))
+                .andExpect(jsonPath("$.characterCount").value(120))
+                .andExpect(jsonPath("$.estimatedChunks").value(2))
+                .andExpect(jsonPath("$.text").value("Some extracted text."));
+    }
+
+    @Test
+    void extractingFromAnotherUsersSubjectReturns403() throws Exception {
+        String tokenA = signupAndGetToken();
+        long subjectId = createSubject(tokenA);
+        String tokenB = signupAndGetToken();
+
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "notes.pdf", MediaType.APPLICATION_PDF_VALUE, "dummy pdf bytes".getBytes());
+
+        mockMvc.perform(multipart("/api/subjects/" + subjectId + "/notes/extract")
+                        .file(file)
+                        .header("Authorization", "Bearer " + tokenB))
+                .andExpect(status().isForbidden());
+
+        // Ownership is checked before the file is ever forwarded to Python.
+        Mockito.verifyNoInteractions(ragServiceClient);
+    }
+
+    @Test
+    void extractingAnOversizedFileReturns400WithoutCallingTheRagService() throws Exception {
+        String token = signupAndGetToken();
+        long subjectId = createSubject(token);
+
+        byte[] oversized = new byte[11 * 1024 * 1024];
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "big.pdf", MediaType.APPLICATION_PDF_VALUE, oversized);
+
+        mockMvc.perform(multipart("/api/subjects/" + subjectId + "/notes/extract")
+                        .file(file)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(containsString("too large")));
+
+        Mockito.verifyNoInteractions(ragServiceClient);
     }
 }

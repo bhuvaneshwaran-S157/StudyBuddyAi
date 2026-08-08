@@ -1,13 +1,21 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, File, UploadFile
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 import db
 from chunking import split_into_chunks
 from config import MODEL_NAME, TOP_K
 from embedding_model import EMBEDDING_DIM, embed_many, embed_one
+from extraction import FileExtractionError, extract_text
 from similarity import rank_chunks
+from text_cleaner import clean
 
 app = FastAPI(title="StudyBuddy RAG Service")
+
+# Mirrors notes.upload.max-file-size-mb in the Spring Boot application
+# properties. Java already rejects oversized files before ever forwarding
+# one here - this is a defensive second check, not the primary limit.
+MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024
 
 
 class IngestRequest(BaseModel):
@@ -46,6 +54,13 @@ class SearchResponse(BaseModel):
     results: list[SearchResultItem]
 
 
+class ExtractResponse(BaseModel):
+    fileName: str
+    characterCount: int
+    estimatedChunks: int
+    text: str
+
+
 class HealthResponse(BaseModel):
     status: str
     model: str
@@ -55,6 +70,36 @@ class HealthResponse(BaseModel):
 @app.get("/health", response_model=HealthResponse)
 def health():
     return HealthResponse(status="ok", model=MODEL_NAME, dim=EMBEDDING_DIM)
+
+
+# Stateless: this touches no database table at all. It extracts, cleans,
+# counts, and returns - it never saves anything, so it gains Python a new
+# job without gaining it any new table ownership. The database rules in
+# CLAUDE.md are untouched by this endpoint.
+@app.post("/extract", response_model=ExtractResponse)
+def extract(file: UploadFile = File(...)):
+    file_bytes = file.file.read()
+
+    if len(file_bytes) > MAX_FILE_SIZE_BYTES:
+        return JSONResponse(status_code=400, content={"error": "File is too large. Maximum size is 10 MB."})
+
+    try:
+        raw_text = extract_text(file.filename, file_bytes)
+    except FileExtractionError as e:
+        return JSONResponse(status_code=400, content={"error": str(e)})
+
+    cleaned_text = clean(raw_text)
+    # A live signal of whether extraction actually worked: one chunk out of
+    # a 20-page PDF means the line-reflow in text_cleaner failed, and this
+    # number makes that obvious immediately instead of three phases later.
+    estimated_chunks = len(split_into_chunks(cleaned_text))
+
+    return ExtractResponse(
+        fileName=file.filename,
+        characterCount=len(cleaned_text),
+        estimatedChunks=estimated_chunks,
+        text=cleaned_text,
+    )
 
 
 @app.post("/ingest", response_model=IngestResponse)

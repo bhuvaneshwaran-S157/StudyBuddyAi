@@ -26,7 +26,8 @@ React (5173) ──REST──> Spring Boot (8080) ──REST──> Python FastA
 Spring Boot owns: authentication, users, subjects, chat history, LLM/Gemini calls, ownership
 checks, and orchestration. It is the only service React talks to.
 
-Python owns the RAG pipeline: chunking, embedding generation, and similarity search.
+Python owns the RAG pipeline: document text extraction (PDF/DOCX/TXT), chunking,
+embedding generation, and similarity search.
 
 ## Ownership of the shared database
 
@@ -55,7 +56,7 @@ verifies the caller owns the subject *before* ever calling Python.
 | Backend | Spring Boot 3.x (latest stable), Maven, Spring Web, Spring Data JPA, Spring Security, Validation |
 | DB | MySQL 8.x, `mysql-connector-j` |
 | Auth | JWT via `io.jsonwebtoken:jjwt` (api + impl + jackson), BCrypt hashing |
-| Python | 3.11+, FastAPI, uvicorn, sentence-transformers, numpy, SQLAlchemy, pymysql, python-dotenv |
+| Python | 3.11+, FastAPI, uvicorn, sentence-transformers, numpy, SQLAlchemy, pymysql, python-dotenv, pypdf, python-docx, python-multipart |
 | Embedding model | `all-MiniLM-L6-v2` — 384 dimensions |
 | Frontend | React 18+ via Vite, Tailwind CSS **v4** (`@import "tailwindcss";` in CSS, `@tailwindcss/vite` plugin — **not** the v3 `tailwind.config.js` + `@tailwind base` setup), React Router, axios |
 | LLM | Google Gemini REST `generateContent`, model configurable via property, default a current Flash model |
@@ -79,7 +80,8 @@ The author is a student who must be able to explain **every single file** in an 
 - Docker / docker-compose
 - Vector databases (FAISS, Pinecone, pgvector, Chroma)
 - LangChain, Spring AI, or any RAG framework — the retrieval logic is written by hand on purpose
-- PDF parsing (v1 is plain text only)
+- OCR / scanned-document support (Tesseract or similar) — scanned PDFs are detected and
+  rejected with a clear message instead
 - Streaming / SSE responses
 - Redis, message queues, caching layers
 - Redux or any state management library

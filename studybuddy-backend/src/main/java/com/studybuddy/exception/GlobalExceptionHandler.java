@@ -6,6 +6,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import java.util.Map;
 
@@ -49,6 +50,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(RagServiceException.class)
     public ResponseEntity<Map<String, String>> handleRagServiceException(RagServiceException ex) {
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of("error", ex.getMessage()));
+    }
+
+    // Thrown by Spring's multipart parser itself, before the request even
+    // reaches NoteService's own size check - e.g. if a client lies about
+    // Content-Length. Same message either way so the user sees one
+    // consistent story regardless of which layer caught the oversized file.
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<Map<String, String>> handleMaxUploadSizeExceeded(MaxUploadSizeExceededException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(Map.of("error", "File is too large. Maximum size is 10 MB."));
     }
 
     @ExceptionHandler(LlmServiceException.class)

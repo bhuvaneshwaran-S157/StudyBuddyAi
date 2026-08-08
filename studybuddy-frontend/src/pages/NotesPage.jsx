@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useApi } from '../hooks/useApi'
 import { listSubjects } from '../api/subjects'
-import { uploadNotes, listChunks, reembed, deleteChunk } from '../api/notes'
+import { uploadNotes, listChunks, reembed, deleteChunk, extractFromFile } from '../api/notes'
 import Card from '../components/Card'
 import Button from '../components/Button'
 import Badge from '../components/Badge'
@@ -94,6 +94,12 @@ export default function NotesPage() {
   const [deletingChunk, setDeletingChunk] = useState(false)
   const [deleteChunkError, setDeleteChunkError] = useState('')
 
+  const [selectedFile, setSelectedFile] = useState(null)
+  const [extracting, setExtracting] = useState(false)
+  const [extractError, setExtractError] = useState('')
+  const [extractInfo, setExtractInfo] = useState(null)
+  const textareaRef = useRef(null)
+
   const charCount = notesText.length
   const overLimit = charCount > MAX_NOTES_LENGTH
   const totalChunks = chunks?.length ?? 0
@@ -123,6 +129,43 @@ export default function NotesPage() {
       setUploadError(err.message)
     } finally {
       setUploading(false)
+    }
+  }
+
+  async function handleFileChange(event) {
+    const file = event.target.files[0]
+    if (!file) {
+      return
+    }
+
+    setSelectedFile(file)
+    setExtracting(true)
+    setExtractError('')
+    setExtractInfo(null)
+    setBanner(null)
+
+    try {
+      const result = await extractFromFile(subjectId, file)
+      setNotesText(result.text)
+
+      // estimatedChunks <= 1 on a document long enough to obviously have
+      // more than one paragraph means the reflow lost the paragraph breaks -
+      // the fix is for the student to add blank lines by hand before saving.
+      const lostParagraphBreaks = result.estimatedChunks <= 1 && result.characterCount > 2000
+      const chunkLabel = `${result.estimatedChunks} chunk${result.estimatedChunks === 1 ? '' : 's'}`
+      const message = lostParagraphBreaks
+        ? `Extracted ${result.characterCount.toLocaleString()} characters from ${result.fileName} — about ${chunkLabel}. ` +
+          'Paragraph breaks may have been lost - add a blank line between paragraphs by hand before uploading.'
+        : `Extracted ${result.characterCount.toLocaleString()} characters from ${result.fileName} — about ${chunkLabel}. ` +
+          'Check the text below, then click Upload.'
+
+      setExtractInfo({ message, warning: lostParagraphBreaks })
+      textareaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    } catch (err) {
+      setExtractError(err.message)
+    } finally {
+      setExtracting(false)
+      event.target.value = ''
     }
   }
 
@@ -191,6 +234,49 @@ export default function NotesPage() {
             Separate topics with a blank line — each paragraph becomes one searchable chunk.
           </p>
 
+          <div className="mb-4 rounded-lg border-2 border-dashed border-slate-300 p-4 text-center">
+            <input
+              type="file"
+              accept=".pdf,.docx,.txt"
+              onChange={handleFileChange}
+              disabled={extracting}
+              className="block w-full text-sm text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-indigo-50 file:px-3 file:py-2 file:text-sm file:font-medium file:text-indigo-700 hover:file:bg-indigo-100 disabled:opacity-50"
+            />
+            <p className="mt-2 text-xs text-slate-500">
+              Upload a PDF, Word document, or text file — we'll pull the text out so you can check
+              it before saving.
+            </p>
+            {selectedFile && (
+              <p className="mt-2 text-xs text-slate-600">
+                {selectedFile.name} · {Math.max(1, Math.round(selectedFile.size / 1024))} KB
+              </p>
+            )}
+            {extracting && (
+              <div className="mt-3 flex items-center justify-center gap-2 text-sm text-slate-600">
+                <Spinner className="text-indigo-600" />
+                Reading your file…
+              </div>
+            )}
+          </div>
+
+          {extractError && (
+            <div className="mb-3">
+              <ErrorAlert message={extractError} onDismiss={() => setExtractError('')} />
+            </div>
+          )}
+
+          {extractInfo && (
+            <div
+              className={`mb-3 rounded-md border px-4 py-3 text-sm ${
+                extractInfo.warning
+                  ? 'border-amber-200 bg-amber-50 text-amber-800'
+                  : 'border-green-200 bg-green-50 text-green-800'
+              }`}
+            >
+              {extractInfo.message}
+            </div>
+          )}
+
           {uploadError && (
             <div className="mb-3">
               <ErrorAlert message={uploadError} onDismiss={() => setUploadError('')} />
@@ -221,6 +307,7 @@ export default function NotesPage() {
             </label>
             <textarea
               id="notes"
+              ref={textareaRef}
               value={notesText}
               onChange={(event) => setNotesText(event.target.value)}
               disabled={uploading}

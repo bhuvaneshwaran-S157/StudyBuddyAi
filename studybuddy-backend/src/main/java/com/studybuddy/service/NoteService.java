@@ -1,6 +1,7 @@
 package com.studybuddy.service;
 
 import com.studybuddy.client.RagServiceClient;
+import com.studybuddy.dto.ExtractResult;
 import com.studybuddy.dto.IngestResult;
 import com.studybuddy.dto.NoteChunkResponse;
 import com.studybuddy.dto.ReembedResponse;
@@ -11,20 +12,38 @@ import com.studybuddy.entity.Subject;
 import com.studybuddy.exception.NotFoundException;
 import com.studybuddy.exception.RagServiceException;
 import com.studybuddy.repository.NoteChunkRepository;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.util.Set;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class NoteService {
+
+    private static final Set<String> ALLOWED_EXTRACT_EXTENSIONS = Set.of(".pdf", ".docx", ".txt");
 
     private final SubjectService subjectService;
     private final NoteChunkRepository noteChunkRepository;
     private final RagServiceClient ragServiceClient;
+    private final int maxFileSizeMb;
+
+    // Explicit constructor (instead of @RequiredArgsConstructor) because
+    // Lombok's generated constructors don't reliably copy @Value onto the
+    // parameter - writing it out removes any doubt that the property
+    // actually gets injected. Same pattern as RagServiceClient.
+    public NoteService(SubjectService subjectService,
+                        NoteChunkRepository noteChunkRepository,
+                        RagServiceClient ragServiceClient,
+                        @Value("${notes.upload.max-file-size-mb}") int maxFileSizeMb) {
+        this.subjectService = subjectService;
+        this.noteChunkRepository = noteChunkRepository;
+        this.ragServiceClient = ragServiceClient;
+        this.maxFileSizeMb = maxFileSizeMb;
+    }
 
     public UploadNotesResponse uploadNotes(Long subjectId, String rawNotes) {
         subjectService.getOwnedSubjectOrThrow(subjectId);
@@ -42,6 +61,40 @@ public class NoteService {
 
         return new UploadNotesResponse(subjectId, result.getChunksCreated(), result.getChunksEmbedded(),
                 "Notes saved and embedded successfully.");
+    }
+
+    // Stateless from Spring Boot's side too: nothing is saved here. Ownership
+    // is checked, the file is validated, and the extracted text is handed
+    // straight back to the user to review before they click Upload, which is
+    // the existing uploadNotes() path above.
+    public ExtractResult extractText(Long subjectId, MultipartFile file) {
+        subjectService.getOwnedSubjectOrThrow(subjectId);
+        validateFile(file);
+        return ragServiceClient.extractText(file);
+    }
+
+    private void validateFile(MultipartFile file) {
+        if (file.isEmpty()) {
+            throw new IllegalArgumentException("The file is empty.");
+        }
+
+        long maxFileSizeBytes = maxFileSizeMb * 1024L * 1024L;
+        if (file.getSize() > maxFileSizeBytes) {
+            throw new IllegalArgumentException("File is too large. Maximum size is 10 MB.");
+        }
+
+        String extension = extractExtension(file.getOriginalFilename());
+        if (!ALLOWED_EXTRACT_EXTENSIONS.contains(extension)) {
+            throw new IllegalArgumentException(
+                    "Unsupported file type. StudyBuddy supports .pdf, .docx, and .txt files.");
+        }
+    }
+
+    private String extractExtension(String filename) {
+        if (filename == null || !filename.contains(".")) {
+            return "";
+        }
+        return filename.substring(filename.lastIndexOf('.')).toLowerCase();
     }
 
     public ReembedResponse reembed(Long subjectId) {
