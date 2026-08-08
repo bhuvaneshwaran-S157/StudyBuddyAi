@@ -1,20 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { useApi } from '../hooks/useApi'
-import { listSubjects } from '../api/subjects'
-import { askQuestion, getHistory, clearHistory } from '../api/chat'
-import Card from '../components/Card'
-import Button from '../components/Button'
-import ErrorAlert from '../components/ErrorAlert'
-import Spinner from '../components/Spinner'
-import ConfirmDialog from '../components/ConfirmDialog'
-import SubjectNotFoundPanel from '../components/SubjectNotFoundPanel'
+import { askQuestion } from '../api/chat'
+import Card from './Card'
+import Button from './Button'
+import ErrorAlert from './ErrorAlert'
 
-const EXAMPLE_QUESTIONS = [
-  'What is X?',
-  'Explain Y with an example',
-  'Summarize the main points',
-]
+const EXAMPLE_QUESTIONS = ['What is X?', 'Explain Y with an example', 'Summarize the main points']
 
 function formatRelativeTime(dateString) {
   const seconds = Math.floor((Date.now() - new Date(dateString).getTime()) / 1000)
@@ -150,20 +140,15 @@ function HistorySkeleton() {
   )
 }
 
-function NoNotesPanel({ subjectId }) {
+function NoNotesPanel({ onOpenNotes }) {
   return (
     <div className="flex flex-1 items-center justify-center p-8">
       <Card className="max-w-sm p-8 text-center">
         <h2 className="mb-2 text-lg font-semibold text-slate-900">No notes yet</h2>
         <p className="mb-4 text-sm text-slate-600">
-          Upload some notes for this subject before asking questions about them.
+          Add your notes first, then you can ask questions about them.
         </p>
-        <Link
-          to={`/subjects/${subjectId}/notes`}
-          className="inline-block rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
-        >
-          Add notes
-        </Link>
+        <Button onClick={onOpenNotes}>Add notes</Button>
       </Card>
     </div>
   )
@@ -189,30 +174,17 @@ function ExampleQuestions({ onPick }) {
   )
 }
 
-export default function ChatPage() {
-  const { id: subjectId } = useParams()
+// The chat surface itself - message history, composer, empty states. Split
+// out of SubjectWorkspace so that file stays about layout/orchestration
+// (header, notes panel, delete/clear confirmations) rather than chat details.
+export default function ChatPanel({ subjectId, subject, history, historyLoading, historyError, onOpenNotes }) {
   const inputRef = useRef(null)
   const bottomRef = useRef(null)
-
-  const { data: subjects, loading: subjectsLoading, error: subjectsError } = useApi(listSubjects, [])
-  const subject = subjects?.find((s) => String(s.id) === subjectId)
-  const subjectNotFound = !subjectsLoading && !subjectsError && Boolean(subjects) && !subject
-  const canAsk = Boolean(subject) && subject.embeddedCount > 0
-
-  const {
-    data: history,
-    loading: historyLoading,
-    error: historyError,
-    refetch: refetchHistory,
-  } = useApi(subject ? () => getHistory(subjectId) : null, [subject, subjectId])
+  const canAsk = subject.embeddedCount > 0
 
   const [messages, setMessages] = useState([])
   const [inputValue, setInputValue] = useState('')
   const [sending, setSending] = useState(false)
-
-  const [pendingClear, setPendingClear] = useState(false)
-  const [clearing, setClearing] = useState(false)
-  const [clearError, setClearError] = useState('')
 
   // Server history is the source of truth for what's already been asked -
   // reseed local turns whenever it (re)loads, e.g. on mount or after
@@ -298,70 +270,10 @@ export default function ChatPage() {
     inputRef.current?.focus()
   }
 
-  async function handleConfirmClear() {
-    setClearing(true)
-    setClearError('')
-    try {
-      await clearHistory(subjectId)
-      setPendingClear(false)
-      await refetchHistory()
-    } catch (err) {
-      setClearError(err.message)
-    } finally {
-      setClearing(false)
-    }
-  }
-
-  if (subjectsLoading) {
-    return (
-      <div className="flex min-h-[50vh] items-center justify-center">
-        <Spinner size="lg" className="text-indigo-600" />
-      </div>
-    )
-  }
-
-  if (subjectsError) {
-    return (
-      <div className="mx-auto max-w-2xl px-4 py-8">
-        <ErrorAlert message={subjectsError} />
-      </div>
-    )
-  }
-
-  if (subjectNotFound) {
-    return <SubjectNotFoundPanel />
-  }
-
   return (
-    <div className="flex h-[calc(100vh-65px)] flex-col">
-      <header className="flex flex-none items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
-        <div className="min-w-0">
-          <Link to="/subjects" className="text-xs font-medium text-indigo-600 hover:text-indigo-800">
-            ← Subjects
-          </Link>
-          <h1 className="truncate text-lg font-semibold text-slate-900">{subject.name}</h1>
-        </div>
-        <div className="flex shrink-0 items-center gap-4">
-          <Link
-            to={`/subjects/${subjectId}/notes`}
-            className="text-sm font-medium text-slate-600 hover:text-slate-900"
-          >
-            Notes
-          </Link>
-          <Button variant="secondary" onClick={() => setPendingClear(true)} disabled={messages.length === 0}>
-            Clear history
-          </Button>
-        </div>
-      </header>
-
-      {clearError && (
-        <div className="flex-none px-4 pt-3 sm:px-6">
-          <ErrorAlert message={clearError} onDismiss={() => setClearError('')} />
-        </div>
-      )}
-
+    <>
       <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6">
-        {!canAsk && <NoNotesPanel subjectId={subjectId} />}
+        {!canAsk && <NoNotesPanel onOpenNotes={onOpenNotes} />}
 
         {canAsk && historyLoading && <HistorySkeleton />}
 
@@ -401,16 +313,6 @@ export default function ChatPage() {
           <p className="mt-1 text-xs text-slate-400">Enter to send · Shift+Enter for a new line</p>
         </div>
       )}
-
-      <ConfirmDialog
-        open={pendingClear}
-        title="Clear chat history?"
-        message="This permanently deletes every question and answer for this subject. This cannot be undone."
-        confirmLabel="Clear"
-        onConfirm={handleConfirmClear}
-        onCancel={() => setPendingClear(false)}
-        loading={clearing}
-      />
-    </div>
+    </>
   )
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { useApi } from '../hooks/useApi'
-import { listSubjects, createSubject, deleteSubject } from '../api/subjects'
+import { Link, useOutletContext } from 'react-router-dom'
+import { useSubjects } from '../context/SubjectsContext'
+import { getReadinessStatus } from '../lib/readiness'
 import Card from '../components/Card'
 import Button from '../components/Button'
 import Input from '../components/Input'
@@ -9,14 +9,16 @@ import ErrorAlert from '../components/ErrorAlert'
 import Spinner from '../components/Spinner'
 import ConfirmDialog from '../components/ConfirmDialog'
 import TrashIcon from '../components/TrashIcon'
+import MenuIcon from '../components/MenuIcon'
 
 function readiness(subject) {
+  const status = getReadinessStatus(subject)
   const { chunkCount, embeddedCount } = subject
 
-  if (chunkCount === 0) {
+  if (status === 'empty') {
     return { label: 'No notes yet', dot: null }
   }
-  if (embeddedCount === chunkCount) {
+  if (status === 'ready') {
     return { label: `${chunkCount} chunks · ready`, dot: 'green' }
   }
   return { label: `${chunkCount} chunks · ${chunkCount - embeddedCount} not embedded`, dot: 'amber' }
@@ -56,14 +58,14 @@ function SubjectCard({ subject, onDeleteRequest }) {
 
       <div className="mt-2 flex gap-2">
         <Link
-          to={`/subjects/${subject.id}/notes`}
+          to={`/subjects/${subject.id}?panel=notes`}
           className="flex-1 rounded-md border border-slate-300 px-3 py-2 text-center text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
         >
           Add notes
         </Link>
         {canAsk ? (
           <Link
-            to={`/subjects/${subject.id}/chat`}
+            to={`/subjects/${subject.id}`}
             className="flex-1 rounded-md bg-indigo-600 px-3 py-2 text-center text-sm font-medium text-white hover:bg-indigo-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
           >
             Ask
@@ -84,8 +86,30 @@ function SubjectCard({ subject, onDeleteRequest }) {
   )
 }
 
+function GetStartedSteps() {
+  const steps = [
+    { number: 1, label: 'Create a subject' },
+    { number: 2, label: 'Add your notes' },
+    { number: 3, label: 'Ask anything' },
+  ]
+
+  return (
+    <ol className="mx-auto mb-6 flex max-w-xl flex-col gap-4 sm:flex-row sm:justify-between">
+      {steps.map((step) => (
+        <li key={step.number} className="flex flex-1 flex-col items-center gap-1 text-center">
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-100 text-sm font-semibold text-indigo-700">
+            {step.number}
+          </span>
+          <span className="text-sm text-slate-600">{step.label}</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
 export default function SubjectsPage() {
-  const { data: subjects, loading, error, refetch } = useApi(listSubjects, [])
+  const { subjects, loading, error, createSubject, deleteSubject } = useSubjects()
+  const { openMobileSidebar } = useOutletContext()
 
   const [showForm, setShowForm] = useState(false)
   const [name, setName] = useState('')
@@ -118,7 +142,6 @@ export default function SubjectsPage() {
     try {
       await createSubject(name.trim())
       closeForm()
-      await refetch()
     } catch (err) {
       setCreateError(err.message)
     } finally {
@@ -132,7 +155,6 @@ export default function SubjectsPage() {
     try {
       await deleteSubject(pendingDelete.id)
       setPendingDelete(null)
-      await refetch()
     } catch (err) {
       setDeleteError(err.message)
     } finally {
@@ -170,7 +192,17 @@ export default function SubjectsPage() {
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
       <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-semibold text-slate-900">Subjects</h1>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={openMobileSidebar}
+            aria-label="Open subjects menu"
+            className="-ml-1 rounded p-1 text-slate-500 hover:bg-slate-100 md:hidden"
+          >
+            <MenuIcon />
+          </button>
+          <h1 className="text-2xl font-semibold text-slate-900">Subjects</h1>
+        </div>
         {!showForm && hasSubjects && <Button onClick={() => setShowForm(true)}>+ New subject</Button>}
       </div>
 
@@ -196,10 +228,9 @@ export default function SubjectsPage() {
       {!loading && error && <ErrorAlert message={error} />}
 
       {!loading && !error && !hasSubjects && (
-        <Card className="p-8 text-center">
-          <p className="mb-4 text-slate-600">
-            Create a subject, paste your notes, then ask questions about them.
-          </p>
+        <Card className="p-8">
+          <h2 className="mb-6 text-center text-lg font-semibold text-slate-900">Get started</h2>
+          <GetStartedSteps />
           <div className="mx-auto max-w-sm text-left">{createForm}</div>
         </Card>
       )}

@@ -1,13 +1,12 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import ProtectedRoute from './components/ProtectedRoute'
-import Navbar from './components/Navbar'
+import AppLayout from './components/AppLayout'
 import Spinner from './components/Spinner'
 import LoginPage from './pages/LoginPage'
 import SignupPage from './pages/SignupPage'
 import SubjectsPage from './pages/SubjectsPage'
-import NotesPage from './pages/NotesPage'
-import ChatPage from './pages/ChatPage'
+import SubjectWorkspace from './pages/SubjectWorkspace'
 
 function NotFoundPage() {
   return (
@@ -21,6 +20,18 @@ function NotFoundPage() {
 function HomeRedirect() {
   const { token } = useAuth()
   return <Navigate to={token ? '/subjects' : '/login'} replace />
+}
+
+// Old sibling routes from before subjects were consolidated into one
+// workspace - kept as redirects so existing bookmarks and links still work.
+function ChatPathRedirect() {
+  const { id } = useParams()
+  return <Navigate to={`/subjects/${id}`} replace />
+}
+
+function NotesPathRedirect() {
+  const { id } = useParams()
+  return <Navigate to={`/subjects/${id}?panel=notes`} replace />
 }
 
 function AppRoutes() {
@@ -38,39 +49,26 @@ function AppRoutes() {
   }
 
   return (
-    <>
-      <Navbar />
-      <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/signup" element={<SignupPage />} />
-        <Route
-          path="/subjects"
-          element={
-            <ProtectedRoute>
-              <SubjectsPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/subjects/:id/notes"
-          element={
-            <ProtectedRoute>
-              <NotesPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/subjects/:id/chat"
-          element={
-            <ProtectedRoute>
-              <ChatPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route path="/" element={<HomeRedirect />} />
-        <Route path="*" element={<NotFoundPage />} />
-      </Routes>
-    </>
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/signup" element={<SignupPage />} />
+
+      <Route
+        element={
+          <ProtectedRoute>
+            <AppLayout />
+          </ProtectedRoute>
+        }
+      >
+        <Route path="/subjects" element={<SubjectsPage />} />
+        <Route path="/subjects/:id" element={<SubjectWorkspace />} />
+        <Route path="/subjects/:id/chat" element={<ChatPathRedirect />} />
+        <Route path="/subjects/:id/notes" element={<NotesPathRedirect />} />
+      </Route>
+
+      <Route path="/" element={<HomeRedirect />} />
+      <Route path="*" element={<NotFoundPage />} />
+    </Routes>
   )
 }
 

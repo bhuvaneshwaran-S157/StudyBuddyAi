@@ -1,16 +1,14 @@
-import { useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
 import { useApi } from '../hooks/useApi'
-import { listSubjects } from '../api/subjects'
+import { useSubjects } from '../context/SubjectsContext'
 import { uploadNotes, listChunks, reembed, deleteChunk, extractFromFile } from '../api/notes'
-import Card from '../components/Card'
-import Button from '../components/Button'
-import Badge from '../components/Badge'
-import ErrorAlert from '../components/ErrorAlert'
-import Spinner from '../components/Spinner'
-import ConfirmDialog from '../components/ConfirmDialog'
-import TrashIcon from '../components/TrashIcon'
-import SubjectNotFoundPanel from '../components/SubjectNotFoundPanel'
+import Button from './Button'
+import Badge from './Badge'
+import ErrorAlert from './ErrorAlert'
+import Spinner from './Spinner'
+import ConfirmDialog from './ConfirmDialog'
+import TrashIcon from './TrashIcon'
+import CloseIcon from './CloseIcon'
 
 const MAX_NOTES_LENGTH = 100_000
 
@@ -70,19 +68,60 @@ function ChunkItem({ chunk, index, onDeleteRequest }) {
   )
 }
 
-export default function NotesPage() {
-  const { id: subjectId } = useParams()
+// Slides in over the chat rather than navigating to a separate page - the
+// whole point is being able to check your notes and come back without
+// losing the conversation underneath. Nothing here touches chat state.
+export default function NotesPanel({ subjectId, onClose }) {
+  const { refreshSubjects } = useSubjects()
+  const panelRef = useRef(null)
+  const closeButtonRef = useRef(null)
+  const textareaRef = useRef(null)
 
-  const { data: subjects, loading: subjectsLoading, error: subjectsError } = useApi(listSubjects, [])
-  const subject = subjects?.find((s) => String(s.id) === subjectId)
-  const subjectNotFound = !subjectsLoading && !subjectsError && Boolean(subjects) && !subject
+  const [visible, setVisible] = useState(false)
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setVisible(true))
+    return () => cancelAnimationFrame(frame)
+  }, [])
+
+  useEffect(() => {
+    closeButtonRef.current?.focus()
+  }, [])
+
+  useEffect(() => {
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        onClose()
+        return
+      }
+      if (event.key === 'Tab' && panelRef.current) {
+        const focusable = panelRef.current.querySelectorAll(
+          'button:not(:disabled), [href], input:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+        )
+        if (focusable.length === 0) {
+          return
+        }
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault()
+          last.focus()
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault()
+          first.focus()
+        }
+      }
+    }
+
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [onClose])
 
   const {
     data: chunks,
     loading: chunksLoading,
     error: chunksError,
     refetch: refetchChunks,
-  } = useApi(subject ? () => listChunks(subjectId) : null, [subject, subjectId])
+  } = useApi(() => listChunks(subjectId), [subjectId])
 
   const [notesText, setNotesText] = useState('')
   const [uploading, setUploading] = useState(false)
@@ -98,7 +137,6 @@ export default function NotesPage() {
   const [extracting, setExtracting] = useState(false)
   const [extractError, setExtractError] = useState('')
   const [extractInfo, setExtractInfo] = useState(null)
-  const textareaRef = useRef(null)
 
   const charCount = notesText.length
   const overLimit = charCount > MAX_NOTES_LENGTH
@@ -125,6 +163,7 @@ export default function NotesPage() {
       setBanner(buildBanner(result, 'upload'))
       setNotesText('')
       await refetchChunks()
+      await refreshSubjects()
     } catch (err) {
       setUploadError(err.message)
     } finally {
@@ -176,6 +215,7 @@ export default function NotesPage() {
       const result = await reembed(subjectId)
       setBanner(buildBanner(result, 'reembed'))
       await refetchChunks()
+      await refreshSubjects()
     } catch (err) {
       setUploadError(err.message)
     } finally {
@@ -190,6 +230,7 @@ export default function NotesPage() {
       await deleteChunk(pendingDeleteChunk.id)
       setPendingDeleteChunk(null)
       await refetchChunks()
+      await refreshSubjects()
     } catch (err) {
       setDeleteChunkError(err.message)
     } finally {
@@ -197,39 +238,34 @@ export default function NotesPage() {
     }
   }
 
-  if (subjectsLoading) {
-    return (
-      <div className="flex min-h-[50vh] items-center justify-center">
-        <Spinner size="lg" className="text-indigo-600" />
-      </div>
-    )
-  }
-
-  if (subjectsError) {
-    return (
-      <div className="mx-auto max-w-2xl px-4 py-8">
-        <ErrorAlert message={subjectsError} />
-      </div>
-    )
-  }
-
-  if (subjectNotFound) {
-    return <SubjectNotFoundPanel />
-  }
-
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-      <div className="mb-6">
-        <Link to="/subjects" className="text-sm font-medium text-indigo-600 hover:text-indigo-800">
-          ← Back to subjects
-        </Link>
-        <h1 className="mt-2 text-2xl font-semibold text-slate-900">{subject.name}</h1>
-      </div>
+    <div className="fixed inset-0 z-40">
+      <div className="absolute inset-0 bg-slate-900/40" onClick={onClose} aria-hidden="true" />
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* Left: paste notes */}
-        <Card className="p-6">
-          <h2 className="mb-1 text-lg font-semibold text-slate-900">Add notes</h2>
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Notes"
+        className={`absolute inset-y-0 right-0 flex w-full max-w-2xl flex-col bg-white shadow-xl transition-transform duration-200 ease-out ${
+          visible ? 'translate-x-0' : 'translate-x-full'
+        }`}
+      >
+        <div className="flex flex-none items-center justify-between border-b border-slate-200 px-6 py-4">
+          <h2 className="text-lg font-semibold text-slate-900">Notes</h2>
+          <button
+            ref={closeButtonRef}
+            type="button"
+            onClick={onClose}
+            aria-label="Close notes panel"
+            className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+          >
+            <CloseIcon />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-6">
+          <h3 className="mb-1 text-sm font-semibold text-slate-900">Add notes</h3>
           <p className="mb-3 text-sm text-slate-500">
             Separate topics with a blank line — each paragraph becomes one searchable chunk.
           </p>
@@ -311,7 +347,7 @@ export default function NotesPage() {
               value={notesText}
               onChange={(event) => setNotesText(event.target.value)}
               disabled={uploading}
-              rows={16}
+              rows={12}
               placeholder="Paste your notes here..."
               className="w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900 shadow-sm focus:outline-none focus-visible:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500"
             />
@@ -326,54 +362,48 @@ export default function NotesPage() {
               <span className="text-xs text-slate-500">Embedding can take a few seconds.</span>
             </div>
           </form>
-        </Card>
 
-        {/* Right: existing chunks */}
-        <Card className="p-6">
-          <div className="mb-3 flex items-center justify-between gap-2 border-b border-slate-200 pb-3">
-            <h2 className="text-sm font-medium text-slate-700">
-              {totalChunks} chunk{totalChunks === 1 ? '' : 's'} · {embeddedChunks} embedded
-            </h2>
-            {totalChunks > 0 && embeddedChunks < totalChunks && (
-              <Button variant="secondary" loading={retrying} onClick={handleRetryEmbedding}>
-                Retry embedding
-              </Button>
+          <div className="mt-8 border-t border-slate-200 pt-6">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h3 className="text-sm font-medium text-slate-700">
+                {totalChunks} chunk{totalChunks === 1 ? '' : 's'} · {embeddedChunks} embedded
+              </h3>
+              {totalChunks > 0 && embeddedChunks < totalChunks && (
+                <Button variant="secondary" loading={retrying} onClick={handleRetryEmbedding}>
+                  Retry embedding
+                </Button>
+              )}
+            </div>
+
+            {deleteChunkError && (
+              <div className="mb-3">
+                <ErrorAlert message={deleteChunkError} onDismiss={() => setDeleteChunkError('')} />
+              </div>
+            )}
+
+            {chunksLoading && (
+              <div className="flex justify-center py-8">
+                <Spinner className="text-indigo-600" />
+              </div>
+            )}
+
+            {!chunksLoading && chunksError && <ErrorAlert message={chunksError} />}
+
+            {!chunksLoading && !chunksError && totalChunks === 0 && (
+              <p className="py-8 text-center text-sm text-slate-500">
+                No notes uploaded yet. Paste some above to get started.
+              </p>
+            )}
+
+            {!chunksLoading && !chunksError && totalChunks > 0 && (
+              <ul className="flex flex-col gap-3">
+                {chunks.map((chunk, index) => (
+                  <ChunkItem key={chunk.id} chunk={chunk} index={index} onDeleteRequest={setPendingDeleteChunk} />
+                ))}
+              </ul>
             )}
           </div>
-
-          {deleteChunkError && (
-            <div className="mb-3">
-              <ErrorAlert message={deleteChunkError} onDismiss={() => setDeleteChunkError('')} />
-            </div>
-          )}
-
-          {chunksLoading && (
-            <div className="flex justify-center py-8">
-              <Spinner className="text-indigo-600" />
-            </div>
-          )}
-
-          {!chunksLoading && chunksError && <ErrorAlert message={chunksError} />}
-
-          {!chunksLoading && !chunksError && totalChunks === 0 && (
-            <p className="py-8 text-center text-sm text-slate-500">
-              No notes uploaded yet. Paste some on the left to get started.
-            </p>
-          )}
-
-          {!chunksLoading && !chunksError && totalChunks > 0 && (
-            <ul className="flex flex-col gap-3">
-              {chunks.map((chunk, index) => (
-                <ChunkItem
-                  key={chunk.id}
-                  chunk={chunk}
-                  index={index}
-                  onDeleteRequest={setPendingDeleteChunk}
-                />
-              ))}
-            </ul>
-          )}
-        </Card>
+        </div>
       </div>
 
       <ConfirmDialog
