@@ -1,12 +1,13 @@
 package com.studybuddy.client;
 
-import com.studybuddy.dto.ChunkToEmbed;
-import com.studybuddy.dto.EmbedRequest;
-import com.studybuddy.dto.EmbedResult;
+import com.studybuddy.dto.IngestApiRequest;
+import com.studybuddy.dto.IngestResult;
+import com.studybuddy.dto.ReembedApiRequest;
+import com.studybuddy.dto.ReembedResult;
 import com.studybuddy.dto.SearchApiRequest;
 import com.studybuddy.dto.SearchApiResponse;
 import com.studybuddy.dto.SearchResult;
-import com.studybuddy.exception.EmbeddingServiceException;
+import com.studybuddy.exception.RagServiceException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -18,17 +19,18 @@ import java.util.List;
 
 @Slf4j
 @Component
-public class EmbeddingServiceClient {
+public class RagServiceClient {
 
     private static final int TIMEOUT_MS = 30_000;
 
     private final RestClient restClient;
 
-    public EmbeddingServiceClient(RestClient.Builder builder,
-                                   @Value("${embedding.service.url}") String baseUrl) {
-        // The first /embed call after the Python service starts can be slow
-        // while the sentence-transformers model warms up, so both timeouts
-        // are generous rather than the usual few seconds.
+    public RagServiceClient(RestClient.Builder builder,
+                             @Value("${rag.service.url}") String baseUrl) {
+        // Chunking + embedding a full notes upload can take a few seconds,
+        // and the first call after the Python service starts is slower still
+        // while the sentence-transformers model warms up - both timeouts are
+        // generous rather than the usual few seconds.
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(TIMEOUT_MS);
         requestFactory.setReadTimeout(TIMEOUT_MS);
@@ -39,16 +41,30 @@ public class EmbeddingServiceClient {
                 .build();
     }
 
-    public EmbedResult embedChunks(List<ChunkToEmbed> chunks) {
+    public IngestResult ingest(Long subjectId, String text) {
         try {
             return restClient.post()
-                    .uri("/embed")
-                    .body(new EmbedRequest(chunks))
+                    .uri("/ingest")
+                    .body(new IngestApiRequest(subjectId, text))
                     .retrieve()
-                    .body(EmbedResult.class);
+                    .body(IngestResult.class);
         } catch (RestClientException e) {
-            log.error("Call to embedding service /embed failed", e);
-            throw new EmbeddingServiceException("Could not reach the embedding service");
+            log.error("Call to RAG service /ingest failed", e);
+            throw new RagServiceException(
+                    "The notes service is unavailable. Your notes were not saved — please try again in a moment.");
+        }
+    }
+
+    public ReembedResult reembed(Long subjectId) {
+        try {
+            return restClient.post()
+                    .uri("/reembed")
+                    .body(new ReembedApiRequest(subjectId))
+                    .retrieve()
+                    .body(ReembedResult.class);
+        } catch (RestClientException e) {
+            log.error("Call to RAG service /reembed failed", e);
+            throw new RagServiceException("Could not reach the notes service");
         }
     }
 
@@ -62,8 +78,8 @@ public class EmbeddingServiceClient {
 
             return response != null && response.getResults() != null ? response.getResults() : List.of();
         } catch (RestClientException e) {
-            log.error("Call to embedding service /search failed", e);
-            throw new EmbeddingServiceException("Search service unavailable");
+            log.error("Call to RAG service /search failed", e);
+            throw new RagServiceException("Search service unavailable");
         }
     }
 

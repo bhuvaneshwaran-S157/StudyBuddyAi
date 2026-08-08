@@ -23,15 +23,29 @@ React (5173) ──REST──> Spring Boot (8080) ──REST──> Python FastA
 - **Spring Boot never generates embeddings.** It never calls `sentence-transformers`.
 - Only Spring Boot calls Gemini. Python does not call any external API.
 
+Spring Boot owns: authentication, users, subjects, chat history, LLM/Gemini calls, ownership
+checks, and orchestration. It is the only service React talks to.
+
+Python owns the RAG pipeline: chunking, embedding generation, and similarity search.
+
 ## Ownership of the shared database
 
-| Table / column | Written by |
+| Table / operation | Owner |
 |---|---|
-| `users`, `subjects`, `chat_history` | Spring Boot only |
-| `note_chunks.content`, `.subject_id`, `.created_at` | Spring Boot only |
-| `note_chunks.embedding` | **Python service only** |
+| `users`, `subjects`, `chat_history` | Spring Boot |
+| `note_chunks` — INSERT and UPDATE (ingestion) | Python |
+| `note_chunks` — SELECT (listing) and DELETE (user removes a chunk) | Spring Boot |
 
-Python reads `content` to embed it and writes `embedding` back. It writes nothing else, ever.
+<!--
+That last row is deliberately a bit muddy: writes belong to the ingestion pipeline (Python
+chunks, embeds, and inserts in one step), while reads and user-initiated deletes belong to the
+app (listing chunks and letting a user remove one are UI/ownership concerns, not pipeline
+concerns). It's a defensible split, not an accident — if asked, the answer is "the pipeline
+owns producing rows, the app owns presenting and removing them."
+-->
+
+Python has no concept of users or ownership — it trusts subjectId as given. Spring Boot
+verifies the caller owns the subject *before* ever calling Python.
 
 ## Tech stack
 

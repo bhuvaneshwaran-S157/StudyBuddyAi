@@ -1,25 +1,36 @@
 import json
 
-from sqlalchemy import bindparam, create_engine, text
+from sqlalchemy import create_engine, text
 
 from config import DATABASE_URL
 
-# This service only ever reads note_chunks.id/.subject_id/.content and writes
-# note_chunks.embedding. It must never INSERT or DELETE a row, and must never
-# touch users, subjects, or chat_history - those belong to Spring Boot.
+# This service owns the note_chunks ingestion pipeline: it INSERTs new chunks
+# and UPDATEs their embedding. It must never DELETE a row, and must never
+# touch users, subjects, or chat_history - those belong to Spring Boot, which
+# also owns SELECTs for listing chunks to the user.
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 
 
-def get_chunk_texts(chunk_ids: list[int]) -> list[tuple[int, str]]:
-    if not chunk_ids:
-        return []
+def insert_chunks(subject_id: int, texts: list[str]) -> list[int]:
+    stmt = text("INSERT INTO note_chunks (subject_id, content) VALUES (:subject_id, :content)")
 
-    stmt = text("SELECT id, content FROM note_chunks WHERE id IN :ids").bindparams(
-        bindparam("ids", expanding=True)
+    ids = []
+    with engine.begin() as conn:
+        for content in texts:
+            result = conn.execute(stmt, {"subject_id": subject_id, "content": content})
+            ids.append(result.lastrowid)
+
+    return ids
+
+
+def get_unembedded_chunks(subject_id: int) -> list[tuple[int, str]]:
+    stmt = text(
+        "SELECT id, content FROM note_chunks "
+        "WHERE subject_id = :subject_id AND embedding IS NULL"
     )
 
     with engine.connect() as conn:
-        rows = conn.execute(stmt, {"ids": chunk_ids}).fetchall()
+        rows = conn.execute(stmt, {"subject_id": subject_id}).fetchall()
 
     return [(row.id, row.content) for row in rows]
 

@@ -1,10 +1,14 @@
 package com.studybuddy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.studybuddy.client.EmbeddingServiceClient;
-import com.studybuddy.dto.ChunkToEmbed;
-import com.studybuddy.dto.EmbedResult;
-import com.studybuddy.exception.EmbeddingServiceException;
+import com.studybuddy.client.RagServiceClient;
+import com.studybuddy.dto.IngestResult;
+import com.studybuddy.dto.ReembedResult;
+import com.studybuddy.entity.NoteChunk;
+import com.studybuddy.entity.Subject;
+import com.studybuddy.exception.RagServiceException;
+import com.studybuddy.repository.NoteChunkRepository;
+import com.studybuddy.repository.SubjectRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,11 +19,11 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
 import java.util.UUID;
 
-import static org.hamcrest.Matchers.containsString;
-import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -35,8 +39,14 @@ class NoteControllerTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @Autowired
+    private SubjectRepository subjectRepository;
+
+    @Autowired
+    private NoteChunkRepository noteChunkRepository;
+
     @MockitoBean
-    private EmbeddingServiceClient embeddingServiceClient;
+    private RagServiceClient ragServiceClient;
 
     private String signupAndGetToken() throws Exception {
         String email = "note-test-" + UUID.randomUUID() + "@test.com";
@@ -62,11 +72,23 @@ class NoteControllerTest {
         return objectMapper.readTree(response).get("id").asLong();
     }
 
-    private void stubSuccessfulEmbedding() {
-        Mockito.when(embeddingServiceClient.embedChunks(anyList()))
+    // Ingestion (chunk + insert + embed) now happens entirely inside Python,
+    // so a mocked RagServiceClient has no real DB side effect. To exercise
+    // the read side of the app (listChunks) the same way a real Python call
+    // would, the stub inserts the rows itself - standing in for what /ingest
+    // would have written.
+    private void stubSuccessfulIngest(long subjectId, int chunkCount) {
+        Subject subject = subjectRepository.findById(subjectId).orElseThrow();
+
+        Mockito.when(ragServiceClient.ingest(eq(subjectId), anyString()))
                 .thenAnswer(invocation -> {
-                    List<ChunkToEmbed> chunks = invocation.getArgument(0);
-                    return new EmbedResult("success", chunks.size(), 0);
+                    for (int i = 0; i < chunkCount; i++) {
+                        NoteChunk chunk = new NoteChunk();
+                        chunk.setSubject(subject);
+                        chunk.setContent("Chunk " + i + " content long enough to be realistic.");
+                        noteChunkRepository.save(chunk);
+                    }
+                    return new IngestResult(chunkCount, chunkCount);
                 });
     }
 
@@ -74,7 +96,7 @@ class NoteControllerTest {
     void uploadSavesChunksAndEmbedsThemWhenServiceIsUp() throws Exception {
         String token = signupAndGetToken();
         long subjectId = createSubject(token);
-        stubSuccessfulEmbedding();
+        stubSuccessfulIngest(subjectId, 3);
 
         String notes = "Polymorphism is a concept in OOP where one method behaves differently depending on the caller.\n\n"
                 + "Inheritance means a subclass acquires the properties and methods of its parent class.\n\n"
@@ -89,9 +111,8 @@ class NoteControllerTest {
                 .andExpect(jsonPath("$.chunksEmbedded").value(3));
 
         // The "embedded" flag reflects the real embedding column, which only
-        // Python ever writes (over its own DB connection) - mocking the
-        // client's return count has no DB side effect, so it's correctly
-        // still false here even though the mock reported success.
+        // Python ever writes (over its own DB connection) - the stub above
+        // only inserts rows, so it's correctly still false here.
         mockMvc.perform(get("/api/subjects/" + subjectId + "/notes")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
@@ -100,12 +121,13 @@ class NoteControllerTest {
     }
 
     @Test
-    void uploadSavesChunksEvenWhenEmbeddingServiceFails() throws Exception {
+    void uploadFailsWith502AndSavesNothingWhenServiceIsDown() throws Exception {
         String token = signupAndGetToken();
         long subjectId = createSubject(token);
 
-        Mockito.when(embeddingServiceClient.embedChunks(anyList()))
-                .thenThrow(new EmbeddingServiceException("Could not reach the embedding service"));
+        Mockito.when(ragServiceClient.ingest(anyLong(), anyString()))
+                .thenThrow(new RagServiceException(
+                        "The notes service is unavailable. Your notes were not saved — please try again in a moment."));
 
         String notes = "Polymorphism is a concept in OOP where one method behaves differently depending on the caller.\n\n"
                 + "Inheritance means a subclass acquires the properties and methods of its parent class.";
@@ -114,38 +136,34 @@ class NoteControllerTest {
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"notes\":" + objectMapper.writeValueAsString(notes) + "}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.chunksCreated").value(2))
-                .andExpect(jsonPath("$.chunksEmbedded").value(0))
-                .andExpect(jsonPath("$.message").value(containsString("embedding failed")));
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.containsString("were not saved")));
 
+        // Nothing was ever inserted, because Python owns the insert and it
+        // never ran - unlike the old behaviour, there's no partial save here.
         mockMvc.perform(get("/api/subjects/" + subjectId + "/notes")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(2))
-                .andExpect(jsonPath("$[0].embedded").value(false));
+                .andExpect(jsonPath("$.length()").value(0));
     }
 
     @Test
     void reembedFillsInNullEmbeddingsAfterServiceRecovers() throws Exception {
         String token = signupAndGetToken();
         long subjectId = createSubject(token);
+        Subject subject = subjectRepository.findById(subjectId).orElseThrow();
 
-        Mockito.when(embeddingServiceClient.embedChunks(anyList()))
-                .thenThrow(new EmbeddingServiceException("down"));
+        NoteChunk chunkA = new NoteChunk();
+        chunkA.setSubject(subject);
+        chunkA.setContent("Polymorphism is a concept in OOP where one method behaves differently.");
+        noteChunkRepository.save(chunkA);
 
-        String notes = "Polymorphism is a concept in OOP where one method behaves differently depending on the caller.\n\n"
-                + "Inheritance means a subclass acquires the properties and methods of its parent class.";
+        NoteChunk chunkB = new NoteChunk();
+        chunkB.setSubject(subject);
+        chunkB.setContent("Inheritance means a subclass acquires the properties of its parent class.");
+        noteChunkRepository.save(chunkB);
 
-        mockMvc.perform(post("/api/subjects/" + subjectId + "/notes")
-                        .header("Authorization", "Bearer " + token)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"notes\":" + objectMapper.writeValueAsString(notes) + "}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.chunksEmbedded").value(0));
-
-        Mockito.reset(embeddingServiceClient);
-        stubSuccessfulEmbedding();
+        Mockito.when(ragServiceClient.reembed(subjectId)).thenReturn(new ReembedResult(2));
 
         mockMvc.perform(post("/api/subjects/" + subjectId + "/notes/reembed")
                         .header("Authorization", "Bearer " + token))
@@ -161,6 +179,27 @@ class NoteControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].embedded").value(false))
                 .andExpect(jsonPath("$[1].embedded").value(false));
+    }
+
+    @Test
+    void reembedStillFailsGracefullyWhenServiceStaysDown() throws Exception {
+        String token = signupAndGetToken();
+        long subjectId = createSubject(token);
+        Subject subject = subjectRepository.findById(subjectId).orElseThrow();
+
+        NoteChunk chunk = new NoteChunk();
+        chunk.setSubject(subject);
+        chunk.setContent("Polymorphism is a concept in OOP where one method behaves differently.");
+        noteChunkRepository.save(chunk);
+
+        Mockito.when(ragServiceClient.reembed(subjectId))
+                .thenThrow(new RagServiceException("Could not reach the notes service"));
+
+        mockMvc.perform(post("/api/subjects/" + subjectId + "/notes/reembed")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.chunksAttempted").value(1))
+                .andExpect(jsonPath("$.chunksEmbedded").value(0));
     }
 
     @Test
@@ -192,6 +231,11 @@ class NoteControllerTest {
     void notesThatProduceNoUsableChunksReturns400() throws Exception {
         String token = signupAndGetToken();
         long subjectId = createSubject(token);
+
+        // Chunking now happens in Python - Java only learns "nothing usable
+        // came out of it" from the chunksCreated count in the response.
+        Mockito.when(ragServiceClient.ingest(eq(subjectId), anyString()))
+                .thenReturn(new IngestResult(0, 0));
 
         mockMvc.perform(post("/api/subjects/" + subjectId + "/notes")
                         .header("Authorization", "Bearer " + token)

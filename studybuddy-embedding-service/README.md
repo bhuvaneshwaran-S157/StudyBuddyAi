@@ -1,9 +1,14 @@
 # StudyBuddy Embedding Service
 
-A small FastAPI service with exactly two jobs: turn text into embedding vectors
-(`/embed`), and find the note chunks closest in meaning to a question
-(`/search`). It knows nothing about users, subjects, or chat history - only
-text and numbers. Only Spring Boot talks to it, over plain HTTP on localhost.
+A small FastAPI service that owns the whole RAG pipeline: splitting raw notes into
+chunks (`/ingest`), generating embedding vectors for them, filling in any that failed
+to embed (`/reembed`), and finding the note chunks closest in meaning to a question
+(`/search`). It knows nothing about users, subjects, or chat history - only text and
+numbers. Only Spring Boot talks to it, over plain HTTP on localhost.
+
+The folder name is historical - it started as an embedding-only service in an earlier
+phase and grew to own chunking and search too. Renaming the folder would churn every
+path in every doc for no real benefit, so the name stayed.
 
 ## Setup
 
@@ -35,5 +40,12 @@ locally.
 ## Endpoints
 
 - `GET /health` - `{"status": "ok", "model": "...", "dim": 384}`
-- `POST /embed` - embed a batch of `{id, text}` chunks and store the vectors
+- `POST /ingest` - `{subjectId, text}` → chunk the raw notes, insert each chunk as a
+  `note_chunks` row, embed them, and store the vectors. Returns
+  `{chunksCreated, chunksEmbedded}`.
+- `POST /reembed` - `{subjectId}` → find that subject's chunks with a NULL embedding,
+  embed them, and store the vectors. Returns `{chunksEmbedded}`.
 - `POST /search` - embed a question and return the top matching chunk ids for a subject
+
+`subjectId` ownership is verified by Spring Boot before it ever calls this service -
+Python has no concept of users, so every endpoint here trusts the subjectId it's given.

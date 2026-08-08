@@ -3,11 +3,13 @@
 ## 1. High-Level Idea
 Two backend services, each with one clear job, sharing one MySQL database:
 
-- **Spring Boot** = the "brain" of the app — users, subjects, notes, chat
-  history, and talking to the LLM for final answers.
-- **Python (FastAPI) microservice** = the "embedding engine" — turns text into
-  vectors and finds the closest matches. It does NOT handle users, auth, or
-  chat history. It only knows about text and numbers.
+- **Spring Boot** = the "brain" of the app — auth, users, subjects, chat
+  history, ownership checks, orchestration, and talking to the LLM for final
+  answers.
+- **Python (FastAPI) microservice** = owns the whole RAG pipeline — splits
+  raw notes into chunks, turns them into vectors, and finds the closest
+  matches. It does NOT handle users, auth, or chat history. It only knows
+  about text and numbers.
 
 React never talks to Python directly — it only talks to Spring Boot. Spring
 Boot calls the Python service internally when it needs embeddings or a
@@ -27,10 +29,11 @@ responsibility narrow and easy to explain.
                                      internal REST call │         │ external REST call
                                                         ▼         ▼
                                       ┌──────────────────────┐  ┌───────────────────────┐
-                                      │  Python ML Service     │  │   External LLM API      │
+                                      │  Python RAG Service    │  │   External LLM API      │
                                       │  (FastAPI)              │  │  (e.g. Gemini/OpenAI)   │
-                                      │  - generate embeddings  │  │  generates final answer │
-                                      │  - cosine similarity     │  └───────────────────────┘
+                                      │  - chunk raw notes      │  │  generates final answer │
+                                      │  - generate embeddings  │  └───────────────────────┘
+                                      │  - cosine similarity     │
                                       │    search                │
                                       └──────────┬───────────────┘
                                                  │
@@ -48,10 +51,11 @@ responsibility narrow and easy to explain.
 ```
 
 Both Spring Boot and the Python service connect to the **same MySQL database**,
-but each only touches the tables/columns relevant to its job:
-- Spring Boot: `users`, `subjects`, `chat_history`, and the text part of `note_chunks`.
-- Python service: mainly the `embedding` column of `note_chunks` (reads chunk
-  text to embed it, writes the resulting vector back).
+but each only touches the tables/operations relevant to its job:
+- Spring Boot: `users`, `subjects`, `chat_history`, and reading/deleting `note_chunks`
+  rows (listing chunks to the user, removing one).
+- Python service: INSERTing new `note_chunks` rows and writing their `embedding`
+  column — the whole ingestion pipeline happens on the Python side in one call.
 
 ---
 
@@ -90,8 +94,9 @@ but each only touches the tables/columns relevant to its job:
 - `entity/` — Java classes matching database tables
 - `client/` — small classes that call the Python service and the LLM API over HTTP
 
-### 4.3 Python ML Microservice (FastAPI)
-- `main.py` — FastAPI app with two endpoints: `/embed` and `/search`
+### 4.3 Python RAG Microservice (FastAPI)
+- `main.py` — FastAPI app with `/ingest`, `/reembed`, and `/search` endpoints
+- `chunking.py` — splits raw notes into paragraph-sized chunks
 - `embedding_model.py` — loads the `sentence-transformers` model once at startup
 - `db.py` — small helper to read/write the `note_chunks` table directly (using SQLAlchemy or `pymysql`)
 - `similarity.py` — cosine similarity logic using `numpy`
@@ -109,12 +114,15 @@ not for embeddings.
 
 ### 5.1 Uploading Notes
 1. Student pastes notes → React sends text to Spring Boot.
-2. Spring Boot splits text into paragraph chunks, saves each as a row in
-   `note_chunks` (embedding column empty for now).
-3. Spring Boot calls Python service's `POST /embed` with the list of new chunk
-   texts + their IDs.
-4. Python service generates an embedding vector for each chunk and updates the
-   `embedding` column for those rows directly in MySQL.
+2. Spring Boot checks the student owns the target subject, then calls Python's
+   `POST /ingest` with the subject id and the raw notes text — Spring Boot does
+   not chunk anything itself.
+3. Python splits the text into paragraph-sized chunks, inserts each as a
+   `note_chunks` row, generates an embedding vector for each one, and writes
+   the `embedding` column for those rows directly in MySQL.
+4. Python returns how many chunks were created and embedded; Spring Boot
+   passes that straight back to React. If Python is unreachable, nothing is
+   saved and Spring Boot returns a 502 saying so.
 
 ### 5.2 Asking a Question
 1. Student types a question → React sends it to Spring Boot.
@@ -134,8 +142,8 @@ not for embeddings.
 ## 6. What Makes This "Real" but Still Beginner-Friendly
 - Uses actual vector embeddings and cosine similarity — the real RAG technique,
   not a keyword-matching shortcut.
-- Python is used for exactly one well-scoped reason (embeddings), which is
-  easy to justify and explain — not "Python because AI."
+- Python owns one well-scoped, coherent job — the RAG pipeline (chunk, embed,
+  search) — which is easy to justify and explain, not "Python because AI."
 - Still avoids unnecessary complexity: no Docker, no vector database, no
   microservices beyond the two that are actually needed.
 - Every service has ONE job, which makes debugging and explaining much easier

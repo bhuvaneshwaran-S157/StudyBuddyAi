@@ -4,12 +4,11 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import java.util.List;
-
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
-public class EmbedRequest {
+public class IngestResult {
 
-    private List<ChunkToEmbed> chunks;
+    private int chunksCreated;
+    private int chunksEmbedded;
 }

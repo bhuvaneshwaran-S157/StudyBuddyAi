@@ -1,6 +1,6 @@
 package com.studybuddy.service;
 
-import com.studybuddy.client.EmbeddingServiceClient;
+import com.studybuddy.client.RagServiceClient;
 import com.studybuddy.client.LlmApiClient;
 import com.studybuddy.dto.AskResponse;
 import com.studybuddy.dto.ChatHistoryResponse;
@@ -28,14 +28,14 @@ public class ChatService {
     private final SubjectService subjectService;
     private final NoteChunkRepository noteChunkRepository;
     private final ChatHistoryRepository chatHistoryRepository;
-    private final EmbeddingServiceClient embeddingServiceClient;
+    private final RagServiceClient ragServiceClient;
     private final LlmApiClient llmApiClient;
     private final PromptBuilder promptBuilder;
 
     public AskResponse ask(Long subjectId, String question) {
         Subject subject = subjectService.getOwnedSubjectOrThrow(subjectId);
 
-        List<SearchResult> results = embeddingServiceClient.search(subjectId, question, TOP_K);
+        List<SearchResult> results = ragServiceClient.search(subjectId, question, TOP_K);
         if (results.isEmpty()) {
             return new AskResponse(question, noNotesMessage(subjectId), List.of(), List.of());
         }

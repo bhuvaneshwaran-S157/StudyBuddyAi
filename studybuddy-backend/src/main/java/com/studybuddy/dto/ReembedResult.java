@@ -7,9 +7,7 @@ import lombok.NoArgsConstructor;
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
-public class EmbedResult {
+public class ReembedResult {
 
-    private String status;
-    private int embedded;
-    private int skipped;
+    private int chunksEmbedded;
 }

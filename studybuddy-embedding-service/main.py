@@ -1,27 +1,34 @@
 from fastapi import FastAPI
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import db
+from chunking import split_into_chunks
 from config import MODEL_NAME, TOP_K
 from embedding_model import EMBEDDING_DIM, embed_many, embed_one
 from similarity import rank_chunks
 
-app = FastAPI(title="StudyBuddy Embedding Service")
+app = FastAPI(title="StudyBuddy RAG Service")
 
 
-class ChunkIn(BaseModel):
-    id: int
+class IngestRequest(BaseModel):
+    # Spring Boot has already verified the caller owns this subject before
+    # calling us - Python has no concept of users, so it trusts subjectId
+    # as given. It only checks that the value is a plausible id.
+    subjectId: int = Field(gt=0)
     text: str
 
 
-class EmbedRequest(BaseModel):
-    chunks: list[ChunkIn]
+class IngestResponse(BaseModel):
+    chunksCreated: int
+    chunksEmbedded: int
 
 
-class EmbedResponse(BaseModel):
-    status: str
-    embedded: int
-    skipped: int
+class ReembedRequest(BaseModel):
+    subjectId: int = Field(gt=0)
+
+
+class ReembedResponse(BaseModel):
+    chunksEmbedded: int
 
 
 class SearchRequest(BaseModel):
@@ -50,23 +57,35 @@ def health():
     return HealthResponse(status="ok", model=MODEL_NAME, dim=EMBEDDING_DIM)
 
 
-@app.post("/embed", response_model=EmbedResponse)
-def embed(request: EmbedRequest):
-    # The DB row is the source of truth for chunk content, not whatever the
-    # caller sent - so we look chunks up by id first. Any id that doesn't
-    # exist is skipped rather than failing the whole batch.
-    found = db.get_chunk_texts([chunk.id for chunk in request.chunks])
+@app.post("/ingest", response_model=IngestResponse)
+def ingest(request: IngestRequest):
+    pieces = split_into_chunks(request.text)
+    if not pieces:
+        return IngestResponse(chunksCreated=0, chunksEmbedded=0)
 
-    if found:
-        ids = [chunk_id for chunk_id, _ in found]
-        texts = [content for _, content in found]
+    ids = db.insert_chunks(request.subjectId, pieces)
 
-        vectors = embed_many(texts)
-        for chunk_id, vector in zip(ids, vectors):
-            db.save_embedding(chunk_id, vector)
+    vectors = embed_many(pieces)
+    for chunk_id, vector in zip(ids, vectors):
+        db.save_embedding(chunk_id, vector)
 
-    skipped = len(request.chunks) - len(found)
-    return EmbedResponse(status="success", embedded=len(found), skipped=skipped)
+    return IngestResponse(chunksCreated=len(ids), chunksEmbedded=len(ids))
+
+
+@app.post("/reembed", response_model=ReembedResponse)
+def reembed(request: ReembedRequest):
+    rows = db.get_unembedded_chunks(request.subjectId)
+    if not rows:
+        return ReembedResponse(chunksEmbedded=0)
+
+    ids = [chunk_id for chunk_id, _ in rows]
+    texts = [content for _, content in rows]
+
+    vectors = embed_many(texts)
+    for chunk_id, vector in zip(ids, vectors):
+        db.save_embedding(chunk_id, vector)
+
+    return ReembedResponse(chunksEmbedded=len(ids))
 
 
 @app.post("/search", response_model=SearchResponse)

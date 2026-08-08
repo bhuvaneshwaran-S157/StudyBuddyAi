@@ -1,12 +1,12 @@
 package com.studybuddy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.studybuddy.client.EmbeddingServiceClient;
 import com.studybuddy.client.LlmApiClient;
+import com.studybuddy.client.RagServiceClient;
 import com.studybuddy.dto.SearchResult;
 import com.studybuddy.entity.NoteChunk;
 import com.studybuddy.entity.Subject;
-import com.studybuddy.exception.EmbeddingServiceException;
+import com.studybuddy.exception.RagServiceException;
 import com.studybuddy.exception.LlmServiceException;
 import com.studybuddy.repository.ChatHistoryRepository;
 import com.studybuddy.repository.NoteChunkRepository;
@@ -56,7 +56,7 @@ class ChatControllerTest {
     private ChatHistoryRepository chatHistoryRepository;
 
     @MockitoBean
-    private EmbeddingServiceClient embeddingServiceClient;
+    private RagServiceClient ragServiceClient;
 
     @MockitoBean
     private LlmApiClient llmApiClient;
@@ -115,7 +115,7 @@ class ChatControllerTest {
         NoteChunk chunkLow = saveEmbeddedChunk(subjectId, "Encapsulation hides internal state.");
         NoteChunk chunkHigh = saveEmbeddedChunk(subjectId, "Polymorphism lets one method behave differently.");
 
-        Mockito.when(embeddingServiceClient.search(eq(subjectId), anyString(), eq(3)))
+        Mockito.when(ragServiceClient.search(eq(subjectId), anyString(), eq(3)))
                 .thenReturn(List.of(
                         new SearchResult(chunkHigh.getId(), 0.9),
                         new SearchResult(chunkLow.getId(), 0.2)));
@@ -148,7 +148,7 @@ class ChatControllerTest {
         String token = signupAndGetToken("Bob");
         long subjectId = createSubject(token);
 
-        Mockito.when(embeddingServiceClient.search(eq(subjectId), anyString(), eq(3)))
+        Mockito.when(ragServiceClient.search(eq(subjectId), anyString(), eq(3)))
                 .thenReturn(List.of());
 
         mockMvc.perform(post("/api/subjects/" + subjectId + "/ask")
@@ -169,7 +169,7 @@ class ChatControllerTest {
         long subjectId = createSubject(token);
         saveUnembeddedChunk(subjectId, "Some content that exists but was never embedded.");
 
-        Mockito.when(embeddingServiceClient.search(eq(subjectId), anyString(), eq(3)))
+        Mockito.when(ragServiceClient.search(eq(subjectId), anyString(), eq(3)))
                 .thenReturn(List.of());
 
         mockMvc.perform(post("/api/subjects/" + subjectId + "/ask")
@@ -188,7 +188,7 @@ class ChatControllerTest {
         long subjectId = createSubject(token);
         NoteChunk chunk = saveEmbeddedChunk(subjectId, "Inheritance means a subclass acquires its parent's members.");
 
-        Mockito.when(embeddingServiceClient.search(eq(subjectId), anyString(), eq(3)))
+        Mockito.when(ragServiceClient.search(eq(subjectId), anyString(), eq(3)))
                 .thenReturn(List.of(new SearchResult(chunk.getId(), 0.8)));
         Mockito.when(llmApiClient.generateAnswer(anyString()))
                 .thenThrow(new LlmServiceException("AI service is currently unavailable"));
@@ -208,8 +208,8 @@ class ChatControllerTest {
         String token = signupAndGetToken("Dave");
         long subjectId = createSubject(token);
 
-        Mockito.when(embeddingServiceClient.search(eq(subjectId), anyString(), eq(3)))
-                .thenThrow(new EmbeddingServiceException("Search service unavailable"));
+        Mockito.when(ragServiceClient.search(eq(subjectId), anyString(), eq(3)))
+                .thenThrow(new RagServiceException("Search service unavailable"));
 
         mockMvc.perform(post("/api/subjects/" + subjectId + "/ask")
                         .header("Authorization", "Bearer " + token)

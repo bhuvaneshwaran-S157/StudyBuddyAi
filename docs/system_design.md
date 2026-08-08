@@ -68,8 +68,10 @@ users (1) ──── (many) subjects (1) ──── (many) note_chunks (has 
 ### Notes
 | Method | Endpoint | Purpose |
 |---|---|---|
-| POST | `/api/subjects/{id}/notes` | Upload notes text (chunks + triggers embedding) |
+| POST | `/api/subjects/{id}/notes` | Upload notes text (forwarded to Python, which chunks + embeds + inserts) |
 | GET | `/api/subjects/{id}/notes` | View all chunks for a subject |
+| POST | `/api/subjects/{id}/notes/reembed` | Retry embedding for chunks with a NULL embedding |
+| DELETE | `/api/notes/{chunkId}` | Delete a single chunk |
 
 ### Chat / Doubts
 | Method | Endpoint | Purpose |
@@ -83,22 +85,31 @@ users (1) ──── (many) subjects (1) ──── (many) note_chunks (has 
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| POST | `/embed` | Takes a list of `{chunkId, text}`, generates embeddings, saves them to MySQL |
+| POST | `/ingest` | Takes `{subjectId, text}`, chunks the raw notes, inserts each chunk, generates embeddings, saves them to MySQL |
+| POST | `/reembed` | Takes `{subjectId}`, finds that subject's chunks with a NULL embedding, embeds and saves them |
 | POST | `/search` | Takes `{subjectId, question}`, returns top matching `{chunkId, score}` list |
 
-### Example: `POST /embed`
+Spring Boot verifies the caller owns the subject before calling any of these -
+Python has no concept of users and trusts the `subjectId` it's given.
+
+### Example: `POST /ingest`
 Request:
 ```json
-{
-  "chunks": [
-    { "id": 101, "text": "Polymorphism is a concept in OOP where..." },
-    { "id": 102, "text": "Example: draw() method in Shape, Circle, Square..." }
-  ]
-}
+{ "subjectId": 5, "text": "Polymorphism is a concept in OOP where...\n\nExample: draw() method in Shape, Circle, Square..." }
 ```
 Response:
 ```json
-{ "status": "success", "embedded": 2 }
+{ "chunksCreated": 2, "chunksEmbedded": 2 }
+```
+
+### Example: `POST /reembed`
+Request:
+```json
+{ "subjectId": 5 }
+```
+Response:
+```json
+{ "chunksEmbedded": 2 }
 ```
 
 ### Example: `POST /search`
@@ -157,11 +168,11 @@ src/main/java/com/studybuddy/
 ├── service/
 │   ├── AuthService.java
 │   ├── SubjectService.java
-│   ├── NoteChunkingService.java   // splits notes into chunks
+│   ├── NoteService.java           // thin orchestrator: ownership check + calls Python
 │   ├── ChatService.java           // orchestrates search + LLM call
 │
 ├── client/
-│   ├── EmbeddingServiceClient.java // calls Python /embed and /search
+│   ├── RagServiceClient.java       // calls Python /ingest, /reembed, /search
 │   └── LlmApiClient.java           // calls the external LLM API
 │
 ├── repository/
@@ -184,11 +195,14 @@ src/main/java/com/studybuddy/
 └── StudyBuddyApplication.java
 ```
 
-### 5.2 Python ML Service (`studybuddy-embedding-service/`)
+### 5.2 Python RAG Service (`studybuddy-embedding-service/`)
+The folder name is historical - the service started as embedding-only and grew to
+own chunking and search too.
 ```
 studybuddy-embedding-service/
 │
-├── main.py              // FastAPI app, defines /embed and /search routes
+├── main.py              // FastAPI app, defines /ingest, /reembed, and /search routes
+├── chunking.py           // splits raw notes into paragraph-sized chunks
 ├── embedding_model.py   // loads sentence-transformers model once
 ├── similarity.py        // cosine similarity function using numpy
 ├── db.py                // reads/writes note_chunks table (SQLAlchemy/pymysql)
@@ -200,17 +214,15 @@ studybuddy-embedding-service/
 
 ## 6. Core Logic Explained Simply
 
-### 6.1 Chunking Notes (Spring Boot — `NoteChunkingService`)
-```java
-// Beginner-style pseudocode
-String[] paragraphs = fullNotes.split("\n\n");
-for (String paragraph : paragraphs) {
-    if (!paragraph.isBlank()) {
-        saveChunk(subjectId, paragraph.trim()); // embedding column left empty
-    }
-}
-// After saving, call Python service to embed the new chunks
-embeddingServiceClient.embedChunks(newChunkIds, newChunkTexts);
+### 6.1 Chunking Notes (Python — `chunking.py`)
+Spring Boot no longer chunks anything - it just checks ownership and forwards the raw
+text to Python's `/ingest`, which owns the whole pipeline:
+```python
+# Beginner-style pseudocode
+def split_into_chunks(notes):
+    paragraphs = re.split(r"\n\s*\n", notes.replace("\r\n", "\n"))
+    chunks = [p.strip() for p in paragraphs if p.strip()]
+    return [c for c in chunks if len(c) >= 30]  # drop headings / noise
 ```
 
 ### 6.2 Generating Embeddings (Python — `main.py` + `embedding_model.py`)
@@ -220,12 +232,14 @@ from sentence_transformers import SentenceTransformer
 
 model = SentenceTransformer("all-MiniLM-L6-v2")  # small, free, local model
 
-@app.post("/embed")
-def embed_chunks(request: EmbedRequest):
-    for chunk in request.chunks:
-        vector = model.encode(chunk.text).tolist()  # list of ~384 numbers
-        save_embedding_to_db(chunk.id, vector)
-    return {"status": "success", "embedded": len(request.chunks)}
+@app.post("/ingest")
+def ingest(request: IngestRequest):
+    pieces = split_into_chunks(request.text)
+    ids = insert_chunks(request.subjectId, pieces)   # INSERT, embedding NULL
+    for chunk_id, piece in zip(ids, pieces):
+        vector = model.encode(piece).tolist()          # list of ~384 numbers
+        save_embedding_to_db(chunk_id, vector)
+    return {"chunksCreated": len(ids), "chunksEmbedded": len(ids)}
 ```
 
 ### 6.3 Semantic Search (Python — `similarity.py`)
@@ -275,7 +289,7 @@ Frontend calls POST /api/subjects/{id}/ask (Spring Boot)
 ChatController → ChatService
         │
         ▼
-EmbeddingServiceClient calls Python POST /search
+RagServiceClient calls Python POST /search
         │                          │
         │                          ▼
         │           Python: embed question → compare to
@@ -316,12 +330,15 @@ no Redux needed at this scale.
 ## 9. What to Say in an Interview (Quick Summary)
 "I built a RAG-based doubt solver with a two-service backend. Spring Boot
 handles auth, data, and orchestration — MySQL stores users, subjects, note
-chunks, and chat history. When notes are uploaded, I call a small Python
-FastAPI service that generates sentence embeddings using
-`sentence-transformers` and stores them back in MySQL. When a user asks a
+chunks, and chat history. Python owns the whole RAG pipeline: when notes are
+uploaded, Spring Boot checks ownership and forwards the raw text to a FastAPI
+service that chunks it, generates sentence embeddings using
+`sentence-transformers`, and stores both in MySQL. When a user asks a
 question, that same service embeds the question and finds the closest note
 chunks using cosine similarity — real semantic search, not keyword matching.
 Spring Boot then sends the question plus those chunks to an LLM API to
-generate the final grounded answer. I split it this way because Python has
-the best tools for embeddings, while Java/Spring Boot was the right fit for
-the rest of the app — not because I wanted to use Python everywhere."
+generate the final grounded answer. I split it this way because chunk size and
+embedding behaviour are coupled decisions best kept in one place, and Python
+has the best tools for both, while Java/Spring Boot was the right fit for
+auth, ownership, and orchestration — not because I wanted to use Python
+everywhere."

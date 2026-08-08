@@ -41,11 +41,13 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", ex.getMessage()));
     }
 
-    // NoteService deliberately catches this itself so a down embedding
-    // service can't lose a student's notes; this handler is the safety net
-    // for anywhere else that lets it propagate (e.g. Phase 6's /ask).
-    @ExceptionHandler(EmbeddingServiceException.class)
-    public ResponseEntity<Map<String, String>> handleEmbeddingServiceException(EmbeddingServiceException ex) {
+    // NoteService.reembed catches this itself so a down RAG service doesn't
+    // fail a retry loudly for no reason; this handler is the safety net for
+    // everywhere else it propagates - notably NoteService.uploadNotes, where
+    // a down RAG service must fail loudly since nothing was saved, and
+    // ChatService.ask's search call.
+    @ExceptionHandler(RagServiceException.class)
+    public ResponseEntity<Map<String, String>> handleRagServiceException(RagServiceException ex) {
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of("error", ex.getMessage()));
     }
 

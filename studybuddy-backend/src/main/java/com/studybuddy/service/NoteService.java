@@ -1,15 +1,15 @@
 package com.studybuddy.service;
 
-import com.studybuddy.client.EmbeddingServiceClient;
-import com.studybuddy.dto.ChunkToEmbed;
-import com.studybuddy.dto.EmbedResult;
+import com.studybuddy.client.RagServiceClient;
+import com.studybuddy.dto.IngestResult;
 import com.studybuddy.dto.NoteChunkResponse;
 import com.studybuddy.dto.ReembedResponse;
+import com.studybuddy.dto.ReembedResult;
 import com.studybuddy.dto.UploadNotesResponse;
 import com.studybuddy.entity.NoteChunk;
 import com.studybuddy.entity.Subject;
-import com.studybuddy.exception.EmbeddingServiceException;
 import com.studybuddy.exception.NotFoundException;
+import com.studybuddy.exception.RagServiceException;
 import com.studybuddy.repository.NoteChunkRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,45 +24,24 @@ public class NoteService {
 
     private final SubjectService subjectService;
     private final NoteChunkRepository noteChunkRepository;
-    private final NoteChunkingService noteChunkingService;
-    private final EmbeddingServiceClient embeddingServiceClient;
+    private final RagServiceClient ragServiceClient;
 
     public UploadNotesResponse uploadNotes(Long subjectId, String rawNotes) {
-        Subject subject = subjectService.getOwnedSubjectOrThrow(subjectId);
+        subjectService.getOwnedSubjectOrThrow(subjectId);
 
-        List<String> pieces = noteChunkingService.splitIntoChunks(rawNotes);
-        if (pieces.isEmpty()) {
+        // Python owns chunking, embedding, and the insert itself now - if it
+        // throws, RagServiceException propagates to GlobalExceptionHandler as
+        // a 502 and nothing was saved. That's a deliberate trade against the
+        // old "save now, embed later" behaviour: it can no longer save chunks
+        // with a down RAG service, but it can no longer silently lose track
+        // of an embedding failure either.
+        IngestResult result = ragServiceClient.ingest(subjectId, rawNotes);
+        if (result.getChunksCreated() == 0) {
             throw new IllegalArgumentException("Notes are too short or empty.");
         }
 
-        List<NoteChunk> chunks = pieces.stream()
-                .map(text -> {
-                    NoteChunk chunk = new NoteChunk();
-                    chunk.setSubject(subject);
-                    chunk.setContent(text);
-                    return chunk;
-                })
-                .toList();
-
-        List<NoteChunk> saved = noteChunkRepository.saveAll(chunks);
-        List<ChunkToEmbed> toEmbed = saved.stream()
-                .map(chunk -> new ChunkToEmbed(chunk.getId(), chunk.getContent()))
-                .toList();
-
-        // If the Python service is down or errors, the chunks stay saved with
-        // NULL embeddings rather than being lost - losing the student's pasted
-        // notes because a sidecar service happened to be down would be far
-        // worse than a temporarily un-embedded chunk. /notes/reembed makes
-        // this recoverable in one click once the ML service is back.
-        try {
-            EmbedResult result = embeddingServiceClient.embedChunks(toEmbed);
-            return new UploadNotesResponse(subjectId, saved.size(), result.getEmbedded(),
-                    "Notes saved and embedded successfully.");
-        } catch (EmbeddingServiceException e) {
-            log.warn("Embedding service unavailable while embedding new chunks for subject {}", subjectId, e);
-            return new UploadNotesResponse(subjectId, saved.size(), 0,
-                    "Notes saved, but embedding failed - retry embedding once the ML service is running.");
-        }
+        return new UploadNotesResponse(subjectId, result.getChunksCreated(), result.getChunksEmbedded(),
+                "Notes saved and embedded successfully.");
     }
 
     public ReembedResponse reembed(Long subjectId) {
@@ -73,18 +52,14 @@ public class NoteService {
             return new ReembedResponse(subjectId, 0, 0, "All chunks are already embedded.");
         }
 
-        List<ChunkToEmbed> toEmbed = unembedded.stream()
-                .map(chunk -> new ChunkToEmbed(chunk.getId(), chunk.getContent()))
-                .toList();
-
         try {
-            EmbedResult result = embeddingServiceClient.embedChunks(toEmbed);
-            return new ReembedResponse(subjectId, unembedded.size(), result.getEmbedded(),
+            ReembedResult result = ragServiceClient.reembed(subjectId);
+            return new ReembedResponse(subjectId, unembedded.size(), result.getChunksEmbedded(),
                     "Embedding retried successfully.");
-        } catch (EmbeddingServiceException e) {
-            log.warn("Embedding service unavailable while re-embedding chunks for subject {}", subjectId, e);
+        } catch (RagServiceException e) {
+            log.warn("RAG service unavailable while re-embedding chunks for subject {}", subjectId, e);
             return new ReembedResponse(subjectId, unembedded.size(), 0,
-                    "Embedding still failing - the ML service may not be running yet.");
+                    "Embedding still failing - the RAG service may not be running yet.");
         }
     }
 
