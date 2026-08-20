@@ -1,5 +1,6 @@
 import client from './client'
 
+
 export async function signup(name, email, password) {
   const response = await client.post('/auth/signup', { name, email, password })
   return response.data

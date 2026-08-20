@@ -1,3 +1,5 @@
+import { AlertIcon, CloseIcon } from './Icons'
+
 export default function ErrorAlert({ message, onDismiss }) {
   if (!message) {
     return null
@@ -6,17 +8,18 @@ export default function ErrorAlert({ message, onDismiss }) {
   return (
     <div
       role="alert"
-      className="flex items-start justify-between gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+      className="flex animate-rise items-start gap-3 rounded-xl border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger"
     >
-      <span>{message}</span>
+      <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
+      <span className="min-w-0 flex-1 break-words">{message}</span>
       {onDismiss && (
         <button
           type="button"
           onClick={onDismiss}
           aria-label="Dismiss"
-          className="shrink-0 text-lg leading-none font-medium text-red-700 hover:text-red-900"
+          className="focus-ring -m-1 shrink-0 rounded-md p-1 opacity-70 transition-opacity hover:opacity-100"
         >
-          &times;
+          <CloseIcon className="h-4 w-4" />
         </button>
       )}
     </div>

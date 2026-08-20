@@ -3,12 +3,13 @@ import { useApi } from '../hooks/useApi'
 import { useSubjects } from '../context/SubjectsContext'
 import { uploadNotes, listChunks, reembed, deleteChunk, extractFromFile } from '../api/notes'
 import Button from './Button'
+import IconButton from './IconButton'
 import Badge from './Badge'
 import ErrorAlert from './ErrorAlert'
 import Spinner from './Spinner'
+import Skeleton from './Skeleton'
 import ConfirmDialog from './ConfirmDialog'
-import TrashIcon from './TrashIcon'
-import CloseIcon from './CloseIcon'
+import { CheckIcon, CloseIcon, NotesIcon, RefreshIcon, TrashIcon, UploadIcon } from './Icons'
 
 const MAX_NOTES_LENGTH = 100_000
 
@@ -30,6 +31,17 @@ function buildBanner(result, kind) {
   }
 }
 
+// One shape for the three coloured status boxes in this panel (extract result,
+// upload result, retry result) so they can't drift apart visually.
+function StatusBanner({ tone, children }) {
+  const classes =
+    tone === 'warning'
+      ? 'border-warning/30 bg-warning-soft text-warning'
+      : 'border-success/30 bg-success-soft text-success'
+
+  return <div className={`animate-rise rounded-xl border px-4 py-3 text-sm ${classes}`}>{children}</div>
+}
+
 function ChunkItem({ chunk, index, onDeleteRequest }) {
   const [expanded, setExpanded] = useState(false)
   const createdDate = new Date(chunk.createdAt).toLocaleDateString(undefined, {
@@ -39,31 +51,37 @@ function ChunkItem({ chunk, index, onDeleteRequest }) {
   })
 
   return (
-    <li className="rounded-lg border border-slate-200 p-4">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-medium text-slate-400">#{index + 1}</span>
-          <Badge tone={chunk.embedded ? 'green' : 'amber'}>
+    <li className="group rounded-xl border border-line bg-surface p-4 transition-colors hover:border-line-strong">
+      <div className="mb-2.5 flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-xs font-medium text-subtle tabular-nums">
+            #{index + 1}
+          </span>
+          <Badge tone={chunk.embedded ? 'green' : 'amber'} dot>
             {chunk.embedded ? 'Embedded' : 'Not embedded'}
           </Badge>
-          <span className="text-xs text-slate-400">{createdDate}</span>
+          <span className="text-xs text-subtle">{createdDate}</span>
         </div>
-        <button
-          type="button"
+        <IconButton
+          label={`Delete chunk ${index + 1}`}
+          tone="danger"
           onClick={() => onDeleteRequest(chunk)}
-          aria-label={`Delete chunk ${index + 1}`}
-          className="shrink-0 rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+          className="p-1.5 opacity-60 transition-opacity group-hover:opacity-100"
         >
-          <TrashIcon />
-        </button>
+          <TrashIcon className="h-4 w-4" />
+        </IconButton>
       </div>
       <button
         type="button"
         onClick={() => setExpanded((prev) => !prev)}
-        className={`text-left text-sm text-slate-700 ${expanded ? '' : 'line-clamp-3'}`}
+        aria-expanded={expanded}
+        className={`focus-ring w-full rounded-md text-left text-sm leading-relaxed text-muted ${
+          expanded ? '' : 'line-clamp-3'
+        }`}
       >
         {chunk.content}
       </button>
+      <p className="mt-1.5 text-xs text-subtle">{expanded ? 'Click to collapse' : 'Click to expand'}</p>
     </li>
   )
 }
@@ -76,12 +94,7 @@ export default function NotesPanel({ subjectId, onClose }) {
   const panelRef = useRef(null)
   const closeButtonRef = useRef(null)
   const textareaRef = useRef(null)
-
-  const [visible, setVisible] = useState(false)
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setVisible(true))
-    return () => cancelAnimationFrame(frame)
-  }, [])
+  const fileInputRef = useRef(null)
 
   useEffect(() => {
     closeButtonRef.current?.focus()
@@ -137,9 +150,11 @@ export default function NotesPanel({ subjectId, onClose }) {
   const [extracting, setExtracting] = useState(false)
   const [extractError, setExtractError] = useState('')
   const [extractInfo, setExtractInfo] = useState(null)
+  const [dragging, setDragging] = useState(false)
 
   const charCount = notesText.length
   const overLimit = charCount > MAX_NOTES_LENGTH
+  const usedPercent = Math.min(100, Math.round((charCount / MAX_NOTES_LENGTH) * 100))
   const totalChunks = chunks?.length ?? 0
   const embeddedChunks = chunks?.filter((chunk) => chunk.embedded).length ?? 0
 
@@ -162,6 +177,8 @@ export default function NotesPanel({ subjectId, onClose }) {
       const result = await uploadNotes(subjectId, notesText)
       setBanner(buildBanner(result, 'upload'))
       setNotesText('')
+      setSelectedFile(null)
+      setExtractInfo(null)
       await refetchChunks()
       await refreshSubjects()
     } catch (err) {
@@ -171,12 +188,7 @@ export default function NotesPanel({ subjectId, onClose }) {
     }
   }
 
-  async function handleFileChange(event) {
-    const file = event.target.files[0]
-    if (!file) {
-      return
-    }
-
+  async function extract(file) {
     setSelectedFile(file)
     setExtracting(true)
     setExtractError('')
@@ -204,7 +216,34 @@ export default function NotesPanel({ subjectId, onClose }) {
       setExtractError(err.message)
     } finally {
       setExtracting(false)
-      event.target.value = ''
+    }
+  }
+
+  async function handleFileChange(event) {
+    const file = event.target.files[0]
+    if (file) {
+      await extract(file)
+    }
+    event.target.value = ''
+  }
+
+  // dragleave also fires when the pointer crosses onto a child element inside
+  // the drop zone, which would flicker the highlight off. Only clear it once
+  // the pointer has genuinely left the box.
+  function handleDragLeave(event) {
+    if (!event.currentTarget.contains(event.relatedTarget)) {
+      setDragging(false)
+    }
+  }
+
+  // Dropping a file straight onto the box is how people expect uploads to
+  // work; the hidden file input stays for keyboard and screen reader users.
+  function handleDrop(event) {
+    event.preventDefault()
+    setDragging(false)
+    const file = event.dataTransfer.files?.[0]
+    if (file && !extracting) {
+      extract(file)
     }
   }
 
@@ -238,138 +277,175 @@ export default function NotesPanel({ subjectId, onClose }) {
     }
   }
 
+  const allEmbedded = totalChunks > 0 && embeddedChunks === totalChunks
+
   return (
     <div className="fixed inset-0 z-40">
-      <div className="absolute inset-0 bg-slate-900/40" onClick={onClose} aria-hidden="true" />
+      <div className="absolute inset-0 animate-fade-in bg-black/50 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
 
       <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label="Notes"
-        className={`absolute inset-y-0 right-0 flex w-full max-w-2xl flex-col bg-white shadow-xl transition-transform duration-200 ease-out ${
-          visible ? 'translate-x-0' : 'translate-x-full'
-        }`}
+        className="absolute inset-y-0 right-0 flex w-full max-w-2xl animate-slide-in flex-col border-l border-line bg-canvas shadow-pop"
       >
-        <div className="flex flex-none items-center justify-between border-b border-slate-200 px-6 py-4">
-          <h2 className="text-lg font-semibold text-slate-900">Notes</h2>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Close notes panel"
-            className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
-          >
+        <div className="flex flex-none items-center justify-between gap-3 border-b border-line bg-surface px-4 py-3.5 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+              <NotesIcon className="h-5 w-5" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-fg">Notes</h2>
+              <p className="truncate text-xs text-subtle">
+                {totalChunks} chunk{totalChunks === 1 ? '' : 's'} · {embeddedChunks} embedded
+              </p>
+            </div>
+          </div>
+          <IconButton label="Close notes panel" onClick={onClose} ref={closeButtonRef}>
             <CloseIcon />
-          </button>
+          </IconButton>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-6">
-          <h3 className="mb-1 text-sm font-semibold text-slate-900">Add notes</h3>
-          <p className="mb-3 text-sm text-slate-500">
-            Separate topics with a blank line — each paragraph becomes one searchable chunk.
-          </p>
-
-          <div className="mb-4 rounded-lg border-2 border-dashed border-slate-300 p-4 text-center">
-            <input
-              type="file"
-              accept=".pdf,.docx,.txt"
-              onChange={handleFileChange}
-              disabled={extracting}
-              className="block w-full text-sm text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-indigo-50 file:px-3 file:py-2 file:text-sm file:font-medium file:text-indigo-700 hover:file:bg-indigo-100 disabled:opacity-50"
-            />
-            <p className="mt-2 text-xs text-slate-500">
-              Upload a PDF, Word document, or text file — we'll pull the text out so you can check
-              it before saving.
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+          <section>
+            <h3 className="text-sm font-semibold text-fg">Add notes</h3>
+            <p className="mt-1 mb-3 text-sm text-muted">
+              Separate topics with a blank line — each paragraph becomes one searchable chunk.
             </p>
-            {selectedFile && (
-              <p className="mt-2 text-xs text-slate-600">
-                {selectedFile.name} · {Math.max(1, Math.round(selectedFile.size / 1024))} KB
+
+            <div
+              onDragOver={(event) => {
+                event.preventDefault()
+                setDragging(true)
+              }}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+              className={`mb-4 rounded-2xl border-2 border-dashed p-6 text-center transition-colors ${
+                dragging ? 'border-brand bg-brand-soft' : 'border-line bg-surface'
+              }`}
+            >
+              <span className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-surface-2 text-muted">
+                <UploadIcon />
+              </span>
+              <input
+                ref={fileInputRef}
+                id="notes-file"
+                type="file"
+                accept=".pdf,.docx,.txt"
+                onChange={handleFileChange}
+                disabled={extracting}
+                className="sr-only"
+              />
+              <Button variant="secondary" onClick={() => fileInputRef.current?.click()} disabled={extracting}>
+                Choose a file
+              </Button>
+              <p className="mt-2.5 text-xs text-muted">
+                or drop a PDF, Word document, or text file here — we'll pull the text out so you can
+                check it before saving.
               </p>
-            )}
-            {extracting && (
-              <div className="mt-3 flex items-center justify-center gap-2 text-sm text-slate-600">
-                <Spinner className="text-indigo-600" />
-                Reading your file…
-              </div>
-            )}
-          </div>
-
-          {extractError && (
-            <div className="mb-3">
-              <ErrorAlert message={extractError} onDismiss={() => setExtractError('')} />
-            </div>
-          )}
-
-          {extractInfo && (
-            <div
-              className={`mb-3 rounded-md border px-4 py-3 text-sm ${
-                extractInfo.warning
-                  ? 'border-amber-200 bg-amber-50 text-amber-800'
-                  : 'border-green-200 bg-green-50 text-green-800'
-              }`}
-            >
-              {extractInfo.message}
-            </div>
-          )}
-
-          {uploadError && (
-            <div className="mb-3">
-              <ErrorAlert message={uploadError} onDismiss={() => setUploadError('')} />
-            </div>
-          )}
-
-          {banner && (
-            <div
-              className={`mb-3 rounded-md border px-4 py-3 text-sm ${
-                banner.tone === 'warning'
-                  ? 'border-amber-200 bg-amber-50 text-amber-800'
-                  : 'border-green-200 bg-green-50 text-green-800'
-              }`}
-            >
-              <p>{banner.message}</p>
-              <p className="mt-1 font-medium">{banner.countLabel}</p>
-              {banner.tone === 'warning' && (
-                <Button variant="secondary" loading={retrying} onClick={handleRetryEmbedding} className="mt-3">
-                  Retry embedding
-                </Button>
+              {selectedFile && (
+                <p className="mt-2 text-xs font-medium text-fg">
+                  {selectedFile.name} · {Math.max(1, Math.round(selectedFile.size / 1024))} KB
+                </p>
+              )}
+              {extracting && (
+                <div className="mt-3 flex items-center justify-center gap-2 text-sm text-muted">
+                  <Spinner size="sm" className="text-brand" />
+                  Reading your file…
+                </div>
               )}
             </div>
-          )}
 
-          <form onSubmit={handleUpload}>
-            <label htmlFor="notes" className="sr-only">
-              Notes
-            </label>
-            <textarea
-              id="notes"
-              ref={textareaRef}
-              value={notesText}
-              onChange={(event) => setNotesText(event.target.value)}
-              disabled={uploading}
-              rows={12}
-              placeholder="Paste your notes here..."
-              className="w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900 shadow-sm focus:outline-none focus-visible:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500"
-            />
-            <div className={`mt-1 text-right text-xs ${overLimit ? 'font-medium text-red-600' : 'text-slate-400'}`}>
-              {charCount.toLocaleString()} / {MAX_NOTES_LENGTH.toLocaleString()} characters
-            </div>
+            {extractError && (
+              <div className="mb-3">
+                <ErrorAlert message={extractError} onDismiss={() => setExtractError('')} />
+              </div>
+            )}
 
-            <div className="mt-3 flex items-center gap-3">
-              <Button type="submit" loading={uploading} disabled={overLimit}>
-                Upload notes
-              </Button>
-              <span className="text-xs text-slate-500">Embedding can take a few seconds.</span>
-            </div>
-          </form>
+            {extractInfo && (
+              <div className="mb-3">
+                <StatusBanner tone={extractInfo.warning ? 'warning' : 'success'}>
+                  {extractInfo.message}
+                </StatusBanner>
+              </div>
+            )}
 
-          <div className="mt-8 border-t border-slate-200 pt-6">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h3 className="text-sm font-medium text-slate-700">
-                {totalChunks} chunk{totalChunks === 1 ? '' : 's'} · {embeddedChunks} embedded
+            {uploadError && (
+              <div className="mb-3">
+                <ErrorAlert message={uploadError} onDismiss={() => setUploadError('')} />
+              </div>
+            )}
+
+            {banner && (
+              <div className="mb-3">
+                <StatusBanner tone={banner.tone}>
+                  <p>{banner.message}</p>
+                  <p className="mt-1 font-semibold">{banner.countLabel}</p>
+                  {banner.tone === 'warning' && (
+                    <Button variant="secondary" size="sm" loading={retrying} onClick={handleRetryEmbedding} className="mt-3">
+                      <RefreshIcon className="h-3.5 w-3.5" />
+                      Retry embedding
+                    </Button>
+                  )}
+                </StatusBanner>
+              </div>
+            )}
+
+            <form onSubmit={handleUpload}>
+              <label htmlFor="notes" className="sr-only">
+                Notes
+              </label>
+              <textarea
+                id="notes"
+                ref={textareaRef}
+                value={notesText}
+                onChange={(event) => setNotesText(event.target.value)}
+                disabled={uploading}
+                rows={12}
+                placeholder="Paste your notes here…"
+                className={`w-full resize-y rounded-xl border bg-surface px-3.5 py-3 font-mono text-sm leading-relaxed text-fg placeholder:text-subtle focus:outline-none focus-visible:ring-2 disabled:opacity-60 ${
+                  overLimit
+                    ? 'border-danger focus-visible:ring-danger/30'
+                    : 'border-line focus-visible:border-brand focus-visible:ring-brand/30'
+                }`}
+              />
+
+              <div className="mt-2 flex items-center gap-3">
+                <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
+                  <span
+                    className={`block h-full rounded-full transition-all ${overLimit ? 'bg-danger' : 'bg-brand'}`}
+                    style={{ width: `${usedPercent}%` }}
+                  />
+                </span>
+                <span className={`text-xs tabular-nums ${overLimit ? 'font-medium text-danger' : 'text-subtle'}`}>
+                  {charCount.toLocaleString()} / {MAX_NOTES_LENGTH.toLocaleString()}
+                </span>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <Button type="submit" loading={uploading} disabled={overLimit || !notesText.trim()}>
+                  Upload notes
+                </Button>
+                <span className="text-xs text-subtle">Embedding can take a few seconds.</span>
+              </div>
+            </form>
+          </section>
+
+          <section className="mt-8 border-t border-line pt-6">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-fg">
+                Your chunks
+                {allEmbedded && (
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-success">
+                    <CheckIcon className="h-3.5 w-3.5" />
+                    all embedded
+                  </span>
+                )}
               </h3>
               {totalChunks > 0 && embeddedChunks < totalChunks && (
-                <Button variant="secondary" loading={retrying} onClick={handleRetryEmbedding}>
+                <Button variant="secondary" size="sm" loading={retrying} onClick={handleRetryEmbedding}>
+                  <RefreshIcon className="h-3.5 w-3.5" />
                   Retry embedding
                 </Button>
               )}
@@ -382,17 +458,19 @@ export default function NotesPanel({ subjectId, onClose }) {
             )}
 
             {chunksLoading && (
-              <div className="flex justify-center py-8">
-                <Spinner className="text-indigo-600" />
+              <div className="flex flex-col gap-3">
+                <Skeleton className="h-24 w-full rounded-xl" />
+                <Skeleton className="h-24 w-full rounded-xl" />
               </div>
             )}
 
             {!chunksLoading && chunksError && <ErrorAlert message={chunksError} />}
 
             {!chunksLoading && !chunksError && totalChunks === 0 && (
-              <p className="py-8 text-center text-sm text-slate-500">
-                No notes uploaded yet. Paste some above to get started.
-              </p>
+              <div className="rounded-xl border border-dashed border-line py-10 text-center">
+                <p className="text-sm text-muted">No notes uploaded yet.</p>
+                <p className="mt-1 text-xs text-subtle">Paste some above to get started.</p>
+              </div>
             )}
 
             {!chunksLoading && !chunksError && totalChunks > 0 && (
@@ -402,7 +480,7 @@ export default function NotesPanel({ subjectId, onClose }) {
                 ))}
               </ul>
             )}
-          </div>
+          </section>
         </div>
       </div>
 

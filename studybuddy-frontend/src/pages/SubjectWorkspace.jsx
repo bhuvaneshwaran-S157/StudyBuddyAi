@@ -8,8 +8,23 @@ import NotesPanel from '../components/NotesPanel'
 import WorkspaceHeader from '../components/WorkspaceHeader'
 import ConfirmDialog from '../components/ConfirmDialog'
 import ErrorAlert from '../components/ErrorAlert'
+import IconButton from '../components/IconButton'
 import Spinner from '../components/Spinner'
 import SubjectNotFoundPanel from '../components/SubjectNotFoundPanel'
+import { MenuIcon } from '../components/Icons'
+
+// The loading / error / not-found states render before the real header exists,
+// so they get this stripped-down one - otherwise there'd be no way back to the
+// sidebar on a phone.
+function FallbackHeader({ onOpenSidebar }) {
+  return (
+    <header className="flex flex-none items-center gap-2 border-b border-line bg-surface px-3 py-3 md:hidden">
+      <IconButton label="Open subjects menu" onClick={onOpenSidebar} className="-ml-1">
+        <MenuIcon />
+      </IconButton>
+    </header>
+  )
+}
 
 export default function SubjectWorkspace() {
   const { id: subjectId } = useParams()
@@ -94,26 +109,37 @@ export default function SubjectWorkspace() {
 
   if (subjectsLoading) {
     return (
-      <div className="flex min-h-[50vh] items-center justify-center">
-        <Spinner size="lg" className="text-indigo-600" />
-      </div>
+      <>
+        <FallbackHeader onOpenSidebar={openMobileSidebar} />
+        <div className="flex flex-1 items-center justify-center">
+          <Spinner size="lg" className="text-brand" />
+        </div>
+      </>
     )
   }
 
   if (subjectsError) {
     return (
-      <div className="mx-auto max-w-2xl px-4 py-8">
-        <ErrorAlert message={subjectsError} />
-      </div>
+      <>
+        <FallbackHeader onOpenSidebar={openMobileSidebar} />
+        <div className="mx-auto w-full max-w-2xl px-4 py-8">
+          <ErrorAlert message={subjectsError} />
+        </div>
+      </>
     )
   }
 
   if (subjectNotFound) {
-    return <SubjectNotFoundPanel />
+    return (
+      <>
+        <FallbackHeader onOpenSidebar={openMobileSidebar} />
+        <SubjectNotFoundPanel />
+      </>
+    )
   }
 
   return (
-    <div className="flex h-full flex-col">
+    <>
       <WorkspaceHeader
         subject={subject}
         hasHistory={Boolean(history && history.length > 0)}
@@ -124,14 +150,16 @@ export default function SubjectWorkspace() {
       />
 
       {(clearHistoryError || deleteSubjectError) && (
-        <div className="flex-none px-4 pt-3 sm:px-6">
-          <ErrorAlert
-            message={clearHistoryError || deleteSubjectError}
-            onDismiss={() => {
-              setClearHistoryError('')
-              setDeleteSubjectError('')
-            }}
-          />
+        <div className="flex-none px-3 pt-3 sm:px-6">
+          <div className="mx-auto max-w-3xl">
+            <ErrorAlert
+              message={clearHistoryError || deleteSubjectError}
+              onDismiss={() => {
+                setClearHistoryError('')
+                setDeleteSubjectError('')
+              }}
+            />
+          </div>
         </div>
       )}
 
@@ -165,6 +193,6 @@ export default function SubjectWorkspace() {
         onCancel={() => setPendingDeleteSubject(false)}
         loading={deletingSubject}
       />
-    </div>
+    </>
   )
 }

@@ -1,8 +1,11 @@
-import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom'
+import { BrowserRouter, Link, Navigate, Route, Routes, useParams } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
+import { ThemeProvider } from './context/ThemeContext'
 import ProtectedRoute from './components/ProtectedRoute'
 import AppLayout from './components/AppLayout'
 import Spinner from './components/Spinner'
+import Logo from './components/Logo'
+import { ArrowLeftIcon } from './components/Icons'
 import LoginPage from './pages/LoginPage'
 import SignupPage from './pages/SignupPage'
 import SubjectsPage from './pages/SubjectsPage'
@@ -10,9 +13,19 @@ import SubjectWorkspace from './pages/SubjectWorkspace'
 
 function NotFoundPage() {
   return (
-    <div className="flex flex-col items-center gap-2 p-8 text-center text-slate-600">
-      <h1 className="text-2xl font-semibold text-slate-900">404</h1>
-      <p>That page doesn&apos;t exist.</p>
+    <div className="aurora flex min-h-dvh flex-col items-center justify-center gap-6 px-6 text-center">
+      <Logo size="lg" />
+      <div>
+        <p className="text-6xl font-semibold tracking-tight text-gradient">404</p>
+        <p className="mt-2 text-sm text-muted">That page doesn&apos;t exist.</p>
+      </div>
+      <Link
+        to="/"
+        className="focus-ring inline-flex items-center gap-2 rounded-xl bg-brand px-4 py-2 text-sm font-medium text-brand-fg transition-colors hover:bg-brand-hover"
+      >
+        <ArrowLeftIcon className="h-4 w-4" />
+        Take me home
+      </Link>
     </div>
   )
 }
@@ -42,8 +55,8 @@ function AppRoutes() {
   // logged-out on refresh and gets bounced to /login.
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <Spinner size="lg" className="text-indigo-600" />
+      <div className="flex min-h-dvh items-center justify-center bg-canvas">
+        <Spinner size="lg" className="text-brand" />
       </div>
     )
   }
@@ -74,10 +87,12 @@ function AppRoutes() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <AuthProvider>
-        <AppRoutes />
-      </AuthProvider>
-    </BrowserRouter>
+    <ThemeProvider>
+      <BrowserRouter>
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
+      </BrowserRouter>
+    </ThemeProvider>
   )
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { useAuth } from '../context/AuthContext'
-import Card from '../components/Card'
+import { useAuth } from '../context/AuthContext'  //custom hook
+import AuthLayout from '../components/AuthLayout'
 import Input from '../components/Input'
 import Button from '../components/Button'
 import ErrorAlert from '../components/ErrorAlert'
@@ -57,49 +57,51 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-[calc(100vh-65px)] items-center justify-center bg-slate-50 px-4 py-12">
-      <Card className="w-full max-w-sm">
-        <h1 className="mb-6 text-center text-2xl font-semibold text-slate-900">Log in</h1>
-
-        {serverError && (
-          <div className="mb-4">
-            <ErrorAlert message={serverError} onDismiss={() => setServerError('')} />
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-          <fieldset disabled={loading} className="flex flex-col gap-4">
-            <Input
-              id="email"
-              label="Email"
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              error={fieldErrors.email}
-              autoComplete="email"
-            />
-            <Input
-              id="password"
-              label="Password"
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              error={fieldErrors.password}
-              autoComplete="current-password"
-            />
-            <Button type="submit" loading={loading} className="mt-2 w-full">
-              Log in
-            </Button>
-          </fieldset>
-        </form>
-
-        <p className="mt-6 text-center text-sm text-slate-600">
+    <AuthLayout
+      title="Welcome back"
+      subtitle="Log in to pick up where you left off."
+      footer={
+        <>
           Don&apos;t have an account?{' '}
-          <Link to="/signup" className="font-medium text-indigo-600 hover:text-indigo-800">
+          <Link to="/signup" className="focus-ring rounded font-medium text-brand hover:underline">
             Sign up
           </Link>
-        </p>
-      </Card>
-    </div>
+        </>
+      }
+    >
+      {serverError && (
+        <div className="mb-4">
+          <ErrorAlert message={serverError} onDismiss={() => setServerError('')} />
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} noValidate>
+        <fieldset disabled={loading} className="flex flex-col gap-4">
+          <Input
+            id="email"
+            label="Email"
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            error={fieldErrors.email}
+            autoComplete="email"
+            placeholder="you@example.com"
+          />
+          <Input
+            id="password"
+            label="Password"
+            type="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            error={fieldErrors.password}
+            autoComplete="current-password"
+            placeholder="••••••••"
+          />
+          <Button type="submit" size="lg" loading={loading} className="mt-2 w-full">
+            Log in
+          </Button>
+        </fieldset>
+      </form>
+    </AuthLayout>
   )
 }

@@ -25,3 +25,16 @@ port 8080 (see `studybuddy-backend/README` equivalent - `./mvnw spring-boot:run`
 ```bash
 npm run build
 ```
+
+## Theming
+
+Colours are never hardcoded in components. `src/index.css` defines one set of
+semantic tokens (`--surface`, `--fg`, `--brand`, …) twice — once on `:root` for
+light, once on `.dark` for dark — and exposes them to Tailwind through
+`@theme inline`. A component writes `bg-surface text-fg` once and works in both
+themes, so there are almost no `dark:` variants in the codebase.
+
+`src/context/ThemeContext.jsx` owns the choice (`light` / `dark` / `system`,
+stored in `localStorage`) and toggles the `dark` class on `<html>`. A tiny
+inline script in `index.html` applies the same class before React mounts so a
+dark-mode user never sees a white flash on load.

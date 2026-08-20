@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import Card from '../components/Card'
+import AuthLayout from '../components/AuthLayout'
 import Input from '../components/Input'
 import Button from '../components/Button'
 import ErrorAlert from '../components/ErrorAlert'
@@ -69,66 +69,71 @@ export default function SignupPage() {
   }
 
   return (
-    <div className="flex min-h-[calc(100vh-65px)] items-center justify-center bg-slate-50 px-4 py-12">
-      <Card className="w-full max-w-sm">
-        <h1 className="mb-6 text-center text-2xl font-semibold text-slate-900">Create your account</h1>
-
-        {serverError && (
-          <div className="mb-4">
-            <ErrorAlert message={serverError} onDismiss={() => setServerError('')} />
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-          <fieldset disabled={loading} className="flex flex-col gap-4">
-            <Input
-              id="name"
-              label="Name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              error={fieldErrors.name}
-              autoComplete="name"
-            />
-            <Input
-              id="email"
-              label="Email"
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              error={fieldErrors.email}
-              autoComplete="email"
-            />
-            <Input
-              id="password"
-              label="Password"
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              error={fieldErrors.password}
-              autoComplete="new-password"
-            />
-            <Input
-              id="confirmPassword"
-              label="Confirm password"
-              type="password"
-              value={confirmPassword}
-              onChange={(event) => setConfirmPassword(event.target.value)}
-              error={fieldErrors.confirmPassword}
-              autoComplete="new-password"
-            />
-            <Button type="submit" loading={loading} className="mt-2 w-full">
-              Sign up
-            </Button>
-          </fieldset>
-        </form>
-
-        <p className="mt-6 text-center text-sm text-slate-600">
+    <AuthLayout
+      title="Create your account"
+      subtitle="It takes about ten seconds. Then upload your first set of notes."
+      footer={
+        <>
           Already have an account?{' '}
-          <Link to="/login" className="font-medium text-indigo-600 hover:text-indigo-800">
+          <Link to="/login" className="focus-ring rounded font-medium text-brand hover:underline">
             Log in
           </Link>
-        </p>
-      </Card>
-    </div>
+        </>
+      }
+    >
+      {serverError && (
+        <div className="mb-4">
+          <ErrorAlert message={serverError} onDismiss={() => setServerError('')} />
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} noValidate>
+        <fieldset disabled={loading} className="flex flex-col gap-4">
+          <Input
+            id="name"
+            label="Name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            error={fieldErrors.name}
+            autoComplete="name"
+            placeholder="Your name"
+          />
+          <Input
+            id="email"
+            label="Email"
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            error={fieldErrors.email}
+            autoComplete="email"
+            placeholder="you@example.com"
+          />
+          <Input
+            id="password"
+            label="Password"
+            type="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            error={fieldErrors.password}
+            hint="At least 6 characters."
+            autoComplete="new-password"
+            placeholder="••••••••"
+          />
+          <Input
+            id="confirmPassword"
+            label="Confirm password"
+            type="password"
+            value={confirmPassword}
+            onChange={(event) => setConfirmPassword(event.target.value)}
+            error={fieldErrors.confirmPassword}
+            autoComplete="new-password"
+            placeholder="••••••••"
+          />
+          <Button type="submit" size="lg" loading={loading} className="mt-2 w-full">
+            Create account
+          </Button>
+        </fieldset>
+      </form>
+    </AuthLayout>
   )
 }

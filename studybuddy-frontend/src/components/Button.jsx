@@ -1,15 +1,22 @@
 import Spinner from './Spinner'
 
 const VARIANT_CLASSES = {
-  primary: 'bg-indigo-600 text-white hover:bg-indigo-700 focus-visible:outline-indigo-600',
-  secondary:
-    'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50 focus-visible:outline-indigo-600',
-  danger: 'bg-red-600 text-white hover:bg-red-700 focus-visible:outline-red-600',
+  primary: 'bg-brand text-brand-fg shadow-sm hover:bg-brand-hover active:scale-[0.98]',
+  secondary: 'border border-line bg-surface text-fg hover:bg-surface-2 hover:border-line-strong active:scale-[0.98]',
+  ghost: 'text-muted hover:bg-surface-2 hover:text-fg active:scale-[0.98]',
+  danger: 'bg-danger text-white shadow-sm hover:bg-danger-hover active:scale-[0.98]',
+}
+
+const SIZE_CLASSES = {
+  sm: 'gap-1.5 rounded-lg px-2.5 py-1.5 text-xs',
+  md: 'gap-2 rounded-xl px-4 py-2 text-sm',
+  lg: 'gap-2 rounded-xl px-5 py-2.5 text-sm',
 }
 
 export default function Button({
   children,
   variant = 'primary',
+  size = 'md',
   loading = false,
   disabled = false,
   type = 'button',
@@ -20,7 +27,7 @@ export default function Button({
     <button
       type={type}
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60 ${VARIANT_CLASSES[variant]} ${className}`}
+      className={`focus-ring inline-flex items-center justify-center font-medium whitespace-nowrap transition-[background-color,border-color,color,transform,box-shadow] duration-150 disabled:pointer-events-none disabled:opacity-50 ${SIZE_CLASSES[size]} ${VARIANT_CLASSES[variant]} ${className}`}
       {...rest}
     >
       {loading && <Spinner size="sm" />}

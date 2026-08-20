@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import Badge from './Badge'
 import Button from './Button'
-import MenuIcon from './MenuIcon'
+import IconButton from './IconButton'
+import { MenuIcon, MoreIcon, NotesIcon, TrashIcon } from './Icons'
 import { getReadinessStatus } from '../lib/readiness'
 
 function readinessPill(subject) {
@@ -51,20 +52,19 @@ function OverflowMenu({ hasHistory, onClearHistory, onDeleteSubject }) {
 
   return (
     <div ref={containerRef} className="relative">
-      <button
-        type="button"
+      <IconButton
+        label="More actions"
         onClick={() => setOpen((prev) => !prev)}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label="More actions"
-        className="rounded-md px-2 py-1.5 text-lg leading-none text-slate-500 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+        className={open ? 'bg-surface-2 text-fg' : ''}
       >
-        ⋯
-      </button>
+        <MoreIcon />
+      </IconButton>
       {open && (
         <div
           role="menu"
-          className="absolute right-0 z-10 mt-2 w-52 rounded-md border border-slate-200 bg-white py-1 shadow-lg"
+          className="absolute right-0 z-20 mt-2 w-56 animate-pop overflow-hidden rounded-xl border border-line bg-surface p-1 shadow-pop"
         >
           <button
             type="button"
@@ -74,8 +74,9 @@ function OverflowMenu({ hasHistory, onClearHistory, onDeleteSubject }) {
               setOpen(false)
               onClearHistory()
             }}
-            className="block w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="focus-ring flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-fg transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
           >
+            <TrashIcon className="h-4 w-4 shrink-0 opacity-70" />
             Clear chat history
           </button>
           <button
@@ -85,8 +86,9 @@ function OverflowMenu({ hasHistory, onClearHistory, onDeleteSubject }) {
               setOpen(false)
               onDeleteSubject()
             }}
-            className="block w-full px-4 py-2 text-left text-sm text-red-600 hover:bg-red-50"
+            className="focus-ring flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-danger transition-colors hover:bg-danger-soft"
           >
+            <TrashIcon className="h-4 w-4 shrink-0" />
             Delete subject
           </button>
         </div>
@@ -106,22 +108,26 @@ export default function WorkspaceHeader({
   const pill = readinessPill(subject)
 
   return (
-    <header className="flex flex-none items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
-      <div className="flex min-w-0 items-center gap-3">
-        <button
-          type="button"
-          onClick={onOpenSidebar}
-          aria-label="Open subjects menu"
-          className="-ml-1 shrink-0 rounded p-1 text-slate-500 hover:bg-slate-100 md:hidden"
-        >
+    <header className="flex flex-none items-center justify-between gap-3 border-b border-line bg-surface/80 px-3 py-3 backdrop-blur-md sm:px-6">
+      <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+        <IconButton label="Open subjects menu" onClick={onOpenSidebar} className="-ml-1 md:hidden">
           <MenuIcon />
-        </button>
-        <h1 className="truncate text-lg font-semibold text-slate-900">{subject.name}</h1>
-        <Badge tone={pill.tone}>{pill.label}</Badge>
+        </IconButton>
+        {/* Wrapping rather than shrinking: on a narrow screen the readiness
+            pill drops under the title instead of squeezing the subject name
+            down to an ellipsis. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <h1 className="min-w-0 truncate text-base font-semibold text-fg sm:text-lg">{subject.name}</h1>
+          <Badge tone={pill.tone} dot={pill.tone !== 'default'}>
+            {pill.label}
+          </Badge>
+        </div>
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
         <Button id="notes-panel-trigger" variant="secondary" onClick={onOpenNotes}>
-          Notes
+          <NotesIcon className="h-4 w-4" />
+          <span className="hidden sm:inline">Notes</span>
         </Button>
         <OverflowMenu
           hasHistory={hasHistory}

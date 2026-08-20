@@ -1,14 +1,23 @@
 const TONE_CLASSES = {
-  green: 'bg-green-100 text-green-800',
-  amber: 'bg-amber-100 text-amber-800',
-  default: 'bg-slate-100 text-slate-700',
+  green: 'bg-success-soft text-success',
+  amber: 'bg-warning-soft text-warning',
+  brand: 'bg-brand-soft text-brand',
+  default: 'bg-surface-2 text-muted',
 }
 
-export default function Badge({ children, tone = 'default' }) {
+const DOT_CLASSES = {
+  green: 'bg-success',
+  amber: 'bg-warning',
+  brand: 'bg-brand',
+  default: 'bg-subtle',
+}
+
+export default function Badge({ children, tone = 'default', dot = false, className = '' }) {
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${TONE_CLASSES[tone]}`}
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${TONE_CLASSES[tone]} ${className}`}
     >
+      {dot && <span className={`h-1.5 w-1.5 rounded-full ${DOT_CLASSES[tone]}`} />}
       {children}
     </span>
   )

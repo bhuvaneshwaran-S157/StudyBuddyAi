@@ -12,11 +12,15 @@ export default function AppLayout() {
 
   return (
     <SubjectsProvider>
-      <div className="flex h-screen overflow-hidden bg-slate-50">
+      {/* h-dvh rather than h-screen: on mobile browsers h-screen ignores the
+          address bar and pushes the chat composer off the bottom of the page. */}
+      <div className="flex h-dvh overflow-hidden bg-canvas">
         <Sidebar mobileOpen={mobileSidebarOpen} onMobileClose={() => setMobileSidebarOpen(false)} />
-        <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+        {/* Scrolling belongs to each page, not to this shell - the chat needs a
+            fixed composer with only the message list scrolling behind it. */}
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <Outlet context={{ openMobileSidebar: () => setMobileSidebarOpen(true) }} />
-        </div>
+        </main>
       </div>
     </SubjectsProvider>
   )
